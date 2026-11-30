@@ -122,7 +122,7 @@ auto Dot(const Vecs &...vecs)
 
     if constexpr (sizeof...(Vecs) == 2 &&
                   (std::is_same_v<typename std::remove_cvref_t<Vecs>::vec_type_alias, ResultType> && ...) &&
-                  Detail::VecUseSIMD<ResultType, N>)
+                  Detail::VecUseSIMDRed<ResultType, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<ResultType>;
         auto sum_vec = RandomEngine::Platform::SIMD::Zero<ResultType>();
@@ -529,7 +529,7 @@ constexpr auto ClampMagnitude(const Vec<T, N> &v, U max_len)
 template <Detail::NumericVec T, std::size_t N>
 constexpr T Sum(const Vec<T, N> &v)
 {
-    if constexpr (Detail::VecUseSIMD<T, N>)
+    if constexpr (Detail::VecUseSIMDRed<T, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<T>;
         auto s = RandomEngine::Platform::SIMD::Zero<T>();
@@ -563,7 +563,7 @@ constexpr auto Mean(const Vec<T, N> &v)
 template <Detail::NumericVec T, std::size_t N>
 constexpr T MaxComponent(const Vec<T, N> &v)
 {
-    if constexpr (Detail::VecUseSIMD<T, N>)
+    if constexpr (Detail::VecUseSIMDRed<T, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<T>;
         auto m = RandomEngine::Platform::SIMD::LoadU<T>(&v[0]);
@@ -589,7 +589,7 @@ constexpr T MaxComponent(const Vec<T, N> &v)
 template <Detail::NumericVec T, std::size_t N>
 constexpr T MinComponent(const Vec<T, N> &v)
 {
-    if constexpr (Detail::VecUseSIMD<T, N>)
+    if constexpr (Detail::VecUseSIMDRed<T, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<T>;
         auto m = RandomEngine::Platform::SIMD::LoadU<T>(&v[0]);
@@ -616,7 +616,7 @@ constexpr T MinComponent(const Vec<T, N> &v)
 template <Detail::NumericVec T, std::size_t N>
 constexpr std::size_t MaxIndex(const Vec<T, N> &v)
 {
-    if constexpr (Detail::VecUseSIMD<T, N>)
+    if constexpr (Detail::VecUseSIMDRed<T, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<T>;
         T best_val = v[0];
@@ -651,7 +651,7 @@ constexpr std::size_t MaxIndex(const Vec<T, N> &v)
 template <Detail::NumericVec T, std::size_t N>
 constexpr std::size_t MinIndex(const Vec<T, N> &v)
 {
-    if constexpr (Detail::VecUseSIMD<T, N>)
+    if constexpr (Detail::VecUseSIMDRed<T, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<T>;
         T best_val = v[0];
@@ -715,7 +715,7 @@ constexpr auto InverseLerp(const Vec<T, N> &a, const Vec<U, N> &b, const Vec<V, 
     using R = std::common_type_t<T, U, V>;
     Vec<R, N> result;
     if constexpr (std::is_same_v<T, R> && std::is_same_v<U, R> && std::is_same_v<V, R> &&
-                  !std::is_integral_v<R> && Detail::VecUseSIMD<R, N>)
+                  !std::is_integral_v<R> && Detail::VecUseSIMDRed<R, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<R>;
         auto eps_v = RandomEngine::Platform::SIMD::Set1<R>(static_cast<R>(1e-9));
@@ -760,7 +760,7 @@ constexpr auto SmoothStep(const Vec<T, N> &edge0, const Vec<U, N> &edge1, V x)
     using R = std::common_type_t<T, U, V>;
     Vec<R, N> result;
     if constexpr (std::is_same_v<T, R> && std::is_same_v<U, R> &&
-                  !std::is_integral_v<R> && Detail::VecUseSIMD<R, N>)
+                  !std::is_integral_v<R> && Detail::VecUseSIMDRed<R, N>)
     {
         constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<R>;
         auto xv = RandomEngine::Platform::SIMD::Set1<R>(static_cast<R>(x));
@@ -1106,15 +1106,35 @@ constexpr auto Adjoint(const Mat<T, Size, Size> &mat)
     {
         return Mat<T, 1, 1>{1};
     }
-    Mat<T, Size, Size> adj;
-    for (size_t r = 0; r < Size; ++r)
+    else if constexpr (Size <= 4 || std::is_integral_v<T>)
     {
-        for (size_t c = 0; c < Size; ++c)
+        Mat<T, Size, Size> adj;
+        for (size_t r = 0; r < Size; ++r)
         {
-            adj[c, r] = Cofactor(mat, r, c);
+            for (size_t c = 0; c < Size; ++c)
+            {
+                adj[c, r] = Cofactor(mat, r, c);
+            }
         }
+        return adj;
     }
-    return adj;
+    else
+    {
+        T det = static_cast<T>(Det(mat));
+        if (!Detail::IsNearZero(det))
+        {
+            return det * Inverse(mat);
+        }
+        Mat<T, Size, Size> adj;
+        for (size_t r = 0; r < Size; ++r)
+        {
+            for (size_t c = 0; c < Size; ++c)
+            {
+                adj[c, r] = Cofactor(mat, r, c);
+            }
+        }
+        return adj;
+    }
 }
 
 // 逆矩阵 (高斯-约当消元，O(n^3)，含部分主元)
@@ -1195,7 +1215,7 @@ constexpr size_t Rank(const Mat<T, Row, Col> &mat)
 {
     auto temp = mat;
     size_t rank = 0;
-    std::vector<bool> row_used(Row, false);
+    std::array<bool, Row> row_used{};
 
     for (size_t i = 0; i < Col && rank < Row; ++i)
     {

@@ -40,7 +40,10 @@ namespace Detail
                                          RandomEngine::Platform::SIMD::SupportsSIMD<std::common_type_t<T, U>>;
 
     template <typename T, std::size_t N>
-    inline constexpr bool VecUseSIMD = RandomEngine::Platform::SIMD::SupportsSIMD<T> && (RandomEngine::Platform::SIMD::SIMDWidth<T> > 1) && (N >= RandomEngine::Platform::SIMD::SIMDWidth<T>);
+    inline constexpr bool VecUseSIMD = RandomEngine::Platform::SIMD::SupportsSIMD<T> && (RandomEngine::Platform::SIMD::SIMDWidth<T> > 1) && (N == RandomEngine::Platform::SIMD::SIMDWidth<T>);
+
+    template <typename T, std::size_t N>
+    inline constexpr bool VecUseSIMDRed = RandomEngine::Platform::SIMD::SupportsSIMD<T> && (RandomEngine::Platform::SIMD::SIMDWidth<T> > 1) && (N >= RandomEngine::Platform::SIMD::SIMDWidth<T>);
 }
 
 // 视图声明

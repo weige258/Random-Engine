@@ -10,10 +10,14 @@
 #include <malloc.h>
 #endif
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     #include <immintrin.h>
 #elif defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
     #include <immintrin.h>
+#endif
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    #include <arm_neon.h>
 #endif
 
 namespace RandomEngine::Platform::SIMD
@@ -28,18 +32,22 @@ namespace RandomEngine::Platform::SIMD
     #define RSIMD_AVX
     #define RSIMD_FMA
     #define RSIMD_SSE42
+    #define RSIMD_SSSE3
     #define RSIMD_SSE3
     #define RSIMD_SSE2
 #elif defined(__AVX__)
     #define RSIMD_AVX
     #define RSIMD_SSE42
+    #define RSIMD_SSSE3
     #define RSIMD_SSE3
     #define RSIMD_SSE2
 #elif defined(__SSE4_2__)
     #define RSIMD_SSE42
+    #define RSIMD_SSSE3
     #define RSIMD_SSE3
     #define RSIMD_SSE2
 #elif defined(__SSSE3__)
+    #define RSIMD_SSSE3
     #define RSIMD_SSE3
     #define RSIMD_SSE2
 #elif defined(__SSE2__)
@@ -48,6 +56,7 @@ namespace RandomEngine::Platform::SIMD
     #define RSIMD_AVX2
     #define RSIMD_AVX
     #define RSIMD_SSE42
+    #define RSIMD_SSSE3
     #define RSIMD_SSE3
     #define RSIMD_SSE2
 #elif defined(_M_IX86_FP) && _M_IX86_FP == 2
@@ -84,22 +93,33 @@ namespace RandomEngine::Platform::SIMD
 #if defined(RSIMD_AVX)
     template <> inline constexpr size_t SIMDWidth<float> = 8;
     template <> inline constexpr size_t SIMDWidth<double> = 4;
-    template <> inline constexpr size_t SIMDWidth<int32_t> = 8;
-    template <> inline constexpr size_t SIMDWidth<uint32_t> = 8;
-    template <> inline constexpr size_t SIMDWidth<int64_t> = 4;
-    template <> inline constexpr size_t SIMDWidth<uint64_t> = 4;
 #elif defined(RSIMD_SSE2)
     template <> inline constexpr size_t SIMDWidth<float> = 4;
     template <> inline constexpr size_t SIMDWidth<double> = 2;
-    template <> inline constexpr size_t SIMDWidth<int32_t> = 4;
-    template <> inline constexpr size_t SIMDWidth<uint32_t> = 4;
-    template <> inline constexpr size_t SIMDWidth<int64_t> = 2;
-    template <> inline constexpr size_t SIMDWidth<uint64_t> = 2;
 #elif defined(RSIMD_NEON)
     template <> inline constexpr size_t SIMDWidth<float> = 4;
     template <> inline constexpr size_t SIMDWidth<double> = 2;
+#endif
+
+#if defined(RSIMD_AVX2)
+    template <> inline constexpr size_t SIMDWidth<int32_t> = 8;
+#elif defined(RSIMD_SSE2) || defined(RSIMD_NEON)
     template <> inline constexpr size_t SIMDWidth<int32_t> = 4;
+#endif
+
+#if defined(RSIMD_AVX2)
+    template <> inline constexpr size_t SIMDWidth<uint32_t> = 8;
+#elif defined(RSIMD_SSE2) || defined(RSIMD_NEON)
     template <> inline constexpr size_t SIMDWidth<uint32_t> = 4;
+#endif
+
+#if defined(RSIMD_AVX2)
+    template <> inline constexpr size_t SIMDWidth<int64_t> = 4;
+    template <> inline constexpr size_t SIMDWidth<uint64_t> = 4;
+#elif defined(RSIMD_SSE2)
+    template <> inline constexpr size_t SIMDWidth<int64_t> = 2;
+    template <> inline constexpr size_t SIMDWidth<uint64_t> = 2;
+#elif defined(RSIMD_NEON) && defined(__aarch64__)
     template <> inline constexpr size_t SIMDWidth<int64_t> = 2;
     template <> inline constexpr size_t SIMDWidth<uint64_t> = 2;
 #endif
@@ -181,8 +201,11 @@ namespace RandomEngine::Platform::SIMD
     template <> inline constexpr bool SupportsSIMD<double> = true;
     template <> inline constexpr bool SupportsSIMD<int32_t> = true;
     template <> inline constexpr bool SupportsSIMD<uint32_t> = true;
+
+#if defined(RSIMD_AVX2) || defined(RSIMD_SSE2) || (defined(RSIMD_NEON) && defined(__aarch64__))
     template <> inline constexpr bool SupportsSIMD<int64_t> = true;
     template <> inline constexpr bool SupportsSIMD<uint64_t> = true;
+#endif
 
     // =========================================================================
     // Mask 类型 (比较结果)
@@ -193,11 +216,15 @@ namespace RandomEngine::Platform::SIMD
     using MaskDouble = __m256d;
     using MaskInt32  = __m256i;
     using MaskInt64  = __m256i;
+    using MaskUInt32 = __m256i;
+    using MaskUInt64 = __m256i;
 #elif defined(RSIMD_SSE2)
     using MaskFloat  = __m128;
     using MaskDouble = __m128d;
     using MaskInt32  = __m128i;
     using MaskInt64  = __m128i;
+    using MaskUInt32 = __m128i;
+    using MaskUInt64 = __m128i;
 #endif
 
     // =========================================================================

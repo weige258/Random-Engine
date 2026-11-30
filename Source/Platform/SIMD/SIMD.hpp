@@ -13,6 +13,13 @@
 namespace RandomEngine::Platform::SIMD
 {
 
+static_assert((SIMDWidth<float> > 1) == SupportsSIMD<float>, "SIMDWidth<float> and SupportsSIMD<float> disagree");
+static_assert((SIMDWidth<double> > 1) == SupportsSIMD<double>, "SIMDWidth<double> and SupportsSIMD<double> disagree");
+static_assert((SIMDWidth<int32_t> > 1) == SupportsSIMD<int32_t>, "SIMDWidth<int32_t> and SupportsSIMD<int32_t> disagree");
+static_assert((SIMDWidth<uint32_t> > 1) == SupportsSIMD<uint32_t>, "SIMDWidth<uint32_t> and SupportsSIMD<uint32_t> disagree");
+static_assert((SIMDWidth<int64_t> > 1) == SupportsSIMD<int64_t>, "SIMDWidth<int64_t> and SupportsSIMD<int64_t> disagree");
+static_assert((SIMDWidth<uint64_t> > 1) == SupportsSIMD<uint64_t>, "SIMDWidth<uint64_t> and SupportsSIMD<uint64_t> disagree");
+
 // =========================================================================
 // 平台无关类型别名
 // =========================================================================
@@ -46,6 +53,9 @@ struct SIMDVecTraits
 
 template <> struct SIMDVecTraits<float>  { using Type = FloatVec;  };
 template <> struct SIMDVecTraits<double> { using Type = DoubleVec; };
+template <> struct SIMDVecTraits<uint32_t> { using Type = VecU32; };
+template <> struct SIMDVecTraits<int64_t>  { using Type = VecI64; };
+template <> struct SIMDVecTraits<uint64_t> { using Type = VecU64; };
 
 // =========================================================================
 // 平台无关 SIMD 向量包裹类型

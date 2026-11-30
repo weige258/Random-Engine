@@ -513,7 +513,7 @@ RSIMD_FORCEINLINE auto ConvertToIntd(__m128d a) { return _mm_cvtpd_epi32(a); }
 // int32_t 实现
 // =========================================================================
 
-#if defined(RSIMD_AVX)
+#if defined(RSIMD_AVX2)
 
 RSIMD_FORCEINLINE auto Loadi(const int32_t* ptr) {
     return _mm256_load_si256(reinterpret_cast<const __m256i*>(ptr));
@@ -671,7 +671,7 @@ RSIMD_FORCEINLINE auto Muli(__m128i a, __m128i b) {
 }
 RSIMD_FORCEINLINE auto Negi(__m128i a) { return _mm_sub_epi32(_mm_setzero_si128(), a); }
 RSIMD_FORCEINLINE auto Absi(__m128i a) {
-#if defined(RSIMD_SSE3)
+#if defined(RSIMD_SSSE3)
     return _mm_abs_epi32(a);
 #else
     __m128i mask = _mm_srai_epi32(a, 31);
@@ -740,6 +740,562 @@ RSIMD_FORCEINLINE auto ConvertToInti(__m128 a) { return _mm_cvtps_epi32(a); }
 #endif
 
 // =========================================================================
+// uint32_t 实现
+// =========================================================================
+
+#if defined(RSIMD_AVX2)
+
+RSIMD_FORCEINLINE auto Loadu32(const uint32_t* ptr) {
+    return _mm256_load_si256(reinterpret_cast<const __m256i*>(ptr));
+}
+RSIMD_FORCEINLINE auto LoadUu32(const uint32_t* ptr) {
+    return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
+}
+RSIMD_FORCEINLINE void Storeu32(uint32_t* ptr, __m256i vec) {
+    _mm256_store_si256(reinterpret_cast<__m256i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE void StoreUu32(uint32_t* ptr, __m256i vec) {
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE auto Set1u32(uint32_t val) { return _mm256_set1_epi32(static_cast<int32_t>(val)); }
+RSIMD_FORCEINLINE auto Zerou32() { return _mm256_setzero_si256(); }
+RSIMD_FORCEINLINE auto Setu32(uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3, uint32_t v4, uint32_t v5, uint32_t v6, uint32_t v7) {
+    return _mm256_set_epi32(static_cast<int32_t>(v7), static_cast<int32_t>(v6), static_cast<int32_t>(v5), static_cast<int32_t>(v4),
+                            static_cast<int32_t>(v3), static_cast<int32_t>(v2), static_cast<int32_t>(v1), static_cast<int32_t>(v0));
+}
+
+RSIMD_FORCEINLINE auto Addu32(__m256i a, __m256i b) { return _mm256_add_epi32(a, b); }
+RSIMD_FORCEINLINE auto Subu32(__m256i a, __m256i b) { return _mm256_sub_epi32(a, b); }
+RSIMD_FORCEINLINE auto Mulu32(__m256i a, __m256i b) { return _mm256_mullo_epi32(a, b); }
+RSIMD_FORCEINLINE auto Negu32(__m256i a) { return _mm256_sub_epi32(_mm256_setzero_si256(), a); }
+RSIMD_FORCEINLINE auto Absu32(__m256i a) { return a; }
+
+RSIMD_FORCEINLINE auto CmpEQu32(__m256i a, __m256i b) { return _mm256_cmpeq_epi32(a, b); }
+RSIMD_FORCEINLINE auto CmpGTu32(__m256i a, __m256i b) {
+    __m256i sign = _mm256_set1_epi32(static_cast<int32_t>(0x80000000u));
+    return _mm256_cmpgt_epi32(_mm256_xor_si256(a, sign), _mm256_xor_si256(b, sign));
+}
+RSIMD_FORCEINLINE auto CmpLTu32(__m256i a, __m256i b) { return CmpGTu32(b, a); }
+
+RSIMD_FORCEINLINE auto Andu32(__m256i a, __m256i b) { return _mm256_and_si256(a, b); }
+RSIMD_FORCEINLINE auto Oru32(__m256i a, __m256i b) { return _mm256_or_si256(a, b); }
+RSIMD_FORCEINLINE auto Xoru32(__m256i a, __m256i b) { return _mm256_xor_si256(a, b); }
+RSIMD_FORCEINLINE auto AndNotu32(__m256i a, __m256i b) { return _mm256_andnot_si256(a, b); }
+
+RSIMD_FORCEINLINE auto Blendvu32(__m256i a, __m256i b, __m256i mask) { return _mm256_blendv_epi8(a, b, mask); }
+RSIMD_FORCEINLINE auto Selectu32(__m256i mask, __m256i a, __m256i b) { return Blendvu32(b, a, mask); }
+
+RSIMD_FORCEINLINE auto Minu32(__m256i a, __m256i b) {
+    __m256i mask = CmpGTu32(a, b);
+    return Blendvu32(a, b, mask);
+}
+RSIMD_FORCEINLINE auto Maxu32(__m256i a, __m256i b) {
+    __m256i mask = CmpGTu32(a, b);
+    return Blendvu32(b, a, mask);
+}
+
+RSIMD_FORCEINLINE auto Minu32x4(__m128i a, __m128i b) {
+    __m128i sign = _mm_set1_epi32(static_cast<int32_t>(0x80000000u));
+    __m128i mask = _mm_cmpgt_epi32(_mm_xor_si128(a, sign), _mm_xor_si128(b, sign));
+    return _mm_or_si128(_mm_and_si128(mask, b), _mm_andnot_si128(mask, a));
+}
+RSIMD_FORCEINLINE auto Maxu32x4(__m128i a, __m128i b) {
+    __m128i sign = _mm_set1_epi32(static_cast<int32_t>(0x80000000u));
+    __m128i mask = _mm_cmpgt_epi32(_mm_xor_si128(a, sign), _mm_xor_si128(b, sign));
+    return _mm_or_si128(_mm_and_si128(mask, a), _mm_andnot_si128(mask, b));
+}
+
+RSIMD_FORCEINLINE uint32_t HAddu32(__m256i vec) {
+    __m128i vlow = _mm256_castsi256_si128(vec);
+    __m128i vhigh = _mm256_extractf128_si256(vec, 1);
+    vlow = _mm_add_epi32(vlow, vhigh);
+    __m128i hi32 = _mm_shuffle_epi32(vlow, _MM_SHUFFLE(2, 3, 0, 1));
+    vlow = _mm_add_epi32(vlow, hi32);
+    __m128i hi16 = _mm_shuffle_epi32(vlow, _MM_SHUFFLE(1, 0, 3, 2));
+    vlow = _mm_add_epi32(vlow, hi16);
+    return static_cast<uint32_t>(_mm_cvtsi128_si32(vlow));
+}
+RSIMD_FORCEINLINE uint32_t HMinu32(__m256i vec) {
+    __m128i vlow = _mm256_castsi256_si128(vec);
+    __m128i vhigh = _mm256_extractf128_si256(vec, 1);
+    vlow = Minu32x4(vlow, vhigh);
+    __m128i hi32 = _mm_shuffle_epi32(vlow, _MM_SHUFFLE(2, 3, 0, 1));
+    vlow = Minu32x4(vlow, hi32);
+    __m128i hi16 = _mm_shuffle_epi32(vlow, _MM_SHUFFLE(1, 0, 3, 2));
+    vlow = Minu32x4(vlow, hi16);
+    return static_cast<uint32_t>(_mm_cvtsi128_si32(vlow));
+}
+RSIMD_FORCEINLINE uint32_t HMaxu32(__m256i vec) {
+    __m128i vlow = _mm256_castsi256_si128(vec);
+    __m128i vhigh = _mm256_extractf128_si256(vec, 1);
+    vlow = Maxu32x4(vlow, vhigh);
+    __m128i hi32 = _mm_shuffle_epi32(vlow, _MM_SHUFFLE(2, 3, 0, 1));
+    vlow = Maxu32x4(vlow, hi32);
+    __m128i hi16 = _mm_shuffle_epi32(vlow, _MM_SHUFFLE(1, 0, 3, 2));
+    vlow = Maxu32x4(vlow, hi16);
+    return static_cast<uint32_t>(_mm_cvtsi128_si32(vlow));
+}
+
+#elif defined(RSIMD_SSE2)
+
+RSIMD_FORCEINLINE auto Loadu32(const uint32_t* ptr) {
+    return _mm_load_si128(reinterpret_cast<const __m128i*>(ptr));
+}
+RSIMD_FORCEINLINE auto LoadUu32(const uint32_t* ptr) {
+    return _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+}
+RSIMD_FORCEINLINE void Storeu32(uint32_t* ptr, __m128i vec) {
+    _mm_store_si128(reinterpret_cast<__m128i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE void StoreUu32(uint32_t* ptr, __m128i vec) {
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE auto Set1u32(uint32_t val) { return _mm_set1_epi32(static_cast<int32_t>(val)); }
+RSIMD_FORCEINLINE auto Zerou32() { return _mm_setzero_si128(); }
+RSIMD_FORCEINLINE auto Setu32(uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3) {
+    return _mm_set_epi32(static_cast<int32_t>(v3), static_cast<int32_t>(v2),
+                         static_cast<int32_t>(v1), static_cast<int32_t>(v0));
+}
+
+RSIMD_FORCEINLINE auto Addu32(__m128i a, __m128i b) { return _mm_add_epi32(a, b); }
+RSIMD_FORCEINLINE auto Subu32(__m128i a, __m128i b) { return _mm_sub_epi32(a, b); }
+RSIMD_FORCEINLINE auto Mulu32(__m128i a, __m128i b) {
+#if defined(RSIMD_SSE42)
+    return _mm_mullo_epi32(a, b);
+#else
+    __m128i tmp1 = _mm_mul_epu32(a, b);
+    __m128i tmp2 = _mm_mul_epu32(_mm_srli_si128(a, 4), _mm_srli_si128(b, 4));
+    return _mm_unpacklo_epi32(
+        _mm_shuffle_epi32(tmp1, _MM_SHUFFLE(0, 0, 2, 0)),
+        _mm_shuffle_epi32(tmp2, _MM_SHUFFLE(0, 0, 2, 0)));
+#endif
+}
+RSIMD_FORCEINLINE auto Negu32(__m128i a) { return _mm_sub_epi32(_mm_setzero_si128(), a); }
+RSIMD_FORCEINLINE auto Absu32(__m128i a) { return a; }
+
+RSIMD_FORCEINLINE auto CmpEQu32(__m128i a, __m128i b) { return _mm_cmpeq_epi32(a, b); }
+RSIMD_FORCEINLINE auto CmpGTu32(__m128i a, __m128i b) {
+    __m128i sign = _mm_set1_epi32(static_cast<int32_t>(0x80000000u));
+    return _mm_cmpgt_epi32(_mm_xor_si128(a, sign), _mm_xor_si128(b, sign));
+}
+RSIMD_FORCEINLINE auto CmpLTu32(__m128i a, __m128i b) { return CmpGTu32(b, a); }
+
+RSIMD_FORCEINLINE auto Andu32(__m128i a, __m128i b) { return _mm_and_si128(a, b); }
+RSIMD_FORCEINLINE auto Oru32(__m128i a, __m128i b) { return _mm_or_si128(a, b); }
+RSIMD_FORCEINLINE auto Xoru32(__m128i a, __m128i b) { return _mm_xor_si128(a, b); }
+RSIMD_FORCEINLINE auto AndNotu32(__m128i a, __m128i b) { return _mm_andnot_si128(a, b); }
+
+RSIMD_FORCEINLINE auto Blendvu32(__m128i a, __m128i b, __m128i mask) {
+    return _mm_or_si128(_mm_and_si128(mask, b), _mm_andnot_si128(mask, a));
+}
+RSIMD_FORCEINLINE auto Selectu32(__m128i mask, __m128i a, __m128i b) { return Blendvu32(b, a, mask); }
+
+RSIMD_FORCEINLINE auto Minu32(__m128i a, __m128i b) {
+    __m128i mask = CmpGTu32(a, b);
+    return Blendvu32(a, b, mask);
+}
+RSIMD_FORCEINLINE auto Maxu32(__m128i a, __m128i b) {
+    __m128i mask = CmpGTu32(a, b);
+    return Blendvu32(b, a, mask);
+}
+
+RSIMD_FORCEINLINE uint32_t HAddu32(__m128i vec) {
+    __m128i hi64 = _mm_unpackhi_epi64(vec, vec);
+    vec = _mm_add_epi32(vec, hi64);
+    __m128i hi32 = _mm_shuffle_epi32(vec, _MM_SHUFFLE(2, 3, 0, 1));
+    vec = _mm_add_epi32(vec, hi32);
+    return static_cast<uint32_t>(_mm_cvtsi128_si32(vec));
+}
+RSIMD_FORCEINLINE uint32_t HMinu32(__m128i vec) {
+    __m128i hi64 = _mm_unpackhi_epi64(vec, vec);
+    vec = Minu32(vec, hi64);
+    __m128i hi32 = _mm_shuffle_epi32(vec, _MM_SHUFFLE(2, 3, 0, 1));
+    vec = Minu32(vec, hi32);
+    return static_cast<uint32_t>(_mm_cvtsi128_si32(vec));
+}
+RSIMD_FORCEINLINE uint32_t HMaxu32(__m128i vec) {
+    __m128i hi64 = _mm_unpackhi_epi64(vec, vec);
+    vec = Maxu32(vec, hi64);
+    __m128i hi32 = _mm_shuffle_epi32(vec, _MM_SHUFFLE(2, 3, 0, 1));
+    vec = Maxu32(vec, hi32);
+    return static_cast<uint32_t>(_mm_cvtsi128_si32(vec));
+}
+
+#endif
+
+// =========================================================================
+// int64_t 实现
+// =========================================================================
+
+#if defined(RSIMD_AVX2)
+
+RSIMD_FORCEINLINE auto Loadi64(const int64_t* ptr) {
+    return _mm256_load_si256(reinterpret_cast<const __m256i*>(ptr));
+}
+RSIMD_FORCEINLINE auto LoadUi64(const int64_t* ptr) {
+    return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
+}
+RSIMD_FORCEINLINE void Storei64(int64_t* ptr, __m256i vec) {
+    _mm256_store_si256(reinterpret_cast<__m256i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE void StoreUi64(int64_t* ptr, __m256i vec) {
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE auto Set1i64(int64_t val) { return _mm256_set1_epi64x(val); }
+RSIMD_FORCEINLINE auto Zeroi64() { return _mm256_setzero_si256(); }
+RSIMD_FORCEINLINE auto Seti64(int64_t v0, int64_t v1, int64_t v2, int64_t v3) {
+    return _mm256_set_epi64x(v3, v2, v1, v0);
+}
+
+RSIMD_FORCEINLINE auto Addi64(__m256i a, __m256i b) { return _mm256_add_epi64(a, b); }
+RSIMD_FORCEINLINE auto Subi64(__m256i a, __m256i b) { return _mm256_sub_epi64(a, b); }
+RSIMD_FORCEINLINE auto Muli64(__m256i a, __m256i b) {
+    __m256i low = _mm256_mul_epu32(a, b);
+    __m256i cross = _mm256_add_epi64(
+        _mm256_mul_epu32(a, _mm256_srli_epi64(b, 32)),
+        _mm256_mul_epu32(_mm256_srli_epi64(a, 32), b));
+    return _mm256_add_epi64(low, _mm256_slli_epi64(cross, 32));
+}
+RSIMD_FORCEINLINE auto Negi64(__m256i a) { return _mm256_sub_epi64(_mm256_setzero_si256(), a); }
+RSIMD_FORCEINLINE auto Absi64(__m256i a) {
+    __m256i sign = _mm256_shuffle_epi32(_mm256_srai_epi32(a, 31), _MM_SHUFFLE(3, 3, 1, 1));
+    return _mm256_sub_epi64(_mm256_xor_si256(a, sign), sign);
+}
+
+RSIMD_FORCEINLINE auto CmpEQi64(__m256i a, __m256i b) { return _mm256_cmpeq_epi64(a, b); }
+RSIMD_FORCEINLINE auto CmpGTi64(__m256i a, __m256i b) { return _mm256_cmpgt_epi64(a, b); }
+RSIMD_FORCEINLINE auto CmpLTi64(__m256i a, __m256i b) { return _mm256_cmpgt_epi64(b, a); }
+
+RSIMD_FORCEINLINE auto Andi64(__m256i a, __m256i b) { return _mm256_and_si256(a, b); }
+RSIMD_FORCEINLINE auto Ori64(__m256i a, __m256i b) { return _mm256_or_si256(a, b); }
+RSIMD_FORCEINLINE auto Xori64(__m256i a, __m256i b) { return _mm256_xor_si256(a, b); }
+RSIMD_FORCEINLINE auto AndNoti64(__m256i a, __m256i b) { return _mm256_andnot_si256(a, b); }
+
+RSIMD_FORCEINLINE auto Blendvi64(__m256i a, __m256i b, __m256i mask) { return _mm256_blendv_epi8(a, b, mask); }
+RSIMD_FORCEINLINE auto Selecti64(__m256i mask, __m256i a, __m256i b) { return Blendvi64(b, a, mask); }
+
+RSIMD_FORCEINLINE auto Mini64(__m256i a, __m256i b) {
+    __m256i mask = CmpGTi64(a, b);
+    return Blendvi64(a, b, mask);
+}
+RSIMD_FORCEINLINE auto Maxi64(__m256i a, __m256i b) {
+    __m256i mask = CmpGTi64(a, b);
+    return Blendvi64(b, a, mask);
+}
+
+RSIMD_FORCEINLINE auto Mini64x2(__m128i a, __m128i b) {
+    __m128i mask = _mm_cmpgt_epi64(a, b);
+    return _mm_or_si128(_mm_and_si128(mask, b), _mm_andnot_si128(mask, a));
+}
+RSIMD_FORCEINLINE auto Maxi64x2(__m128i a, __m128i b) {
+    __m128i mask = _mm_cmpgt_epi64(a, b);
+    return _mm_or_si128(_mm_and_si128(mask, a), _mm_andnot_si128(mask, b));
+}
+
+RSIMD_FORCEINLINE int64_t HAddi64(__m256i vec) {
+    __m128i lo = _mm256_castsi256_si128(vec);
+    __m128i hi = _mm256_extractf128_si256(vec, 1);
+    lo = _mm_add_epi64(lo, hi);
+    lo = _mm_add_epi64(lo, _mm_unpackhi_epi64(lo, lo));
+    int64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), lo);
+    return result;
+}
+RSIMD_FORCEINLINE int64_t HMini64(__m256i vec) {
+    __m128i lo = _mm256_castsi256_si128(vec);
+    __m128i hi = _mm256_extractf128_si256(vec, 1);
+    lo = Mini64x2(lo, hi);
+    lo = Mini64x2(lo, _mm_unpackhi_epi64(lo, lo));
+    int64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), lo);
+    return result;
+}
+RSIMD_FORCEINLINE int64_t HMaxi64(__m256i vec) {
+    __m128i lo = _mm256_castsi256_si128(vec);
+    __m128i hi = _mm256_extractf128_si256(vec, 1);
+    lo = Maxi64x2(lo, hi);
+    lo = Maxi64x2(lo, _mm_unpackhi_epi64(lo, lo));
+    int64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), lo);
+    return result;
+}
+
+#elif defined(RSIMD_SSE2)
+
+RSIMD_FORCEINLINE auto Loadi64(const int64_t* ptr) {
+    return _mm_load_si128(reinterpret_cast<const __m128i*>(ptr));
+}
+RSIMD_FORCEINLINE auto LoadUi64(const int64_t* ptr) {
+    return _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+}
+RSIMD_FORCEINLINE void Storei64(int64_t* ptr, __m128i vec) {
+    _mm_store_si128(reinterpret_cast<__m128i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE void StoreUi64(int64_t* ptr, __m128i vec) {
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE auto Set1i64(int64_t val) { return _mm_set1_epi64x(val); }
+RSIMD_FORCEINLINE auto Zeroi64() { return _mm_setzero_si128(); }
+RSIMD_FORCEINLINE auto Seti64(int64_t v0, int64_t v1) {
+    return _mm_set_epi64x(v1, v0);
+}
+
+RSIMD_FORCEINLINE auto Addi64(__m128i a, __m128i b) { return _mm_add_epi64(a, b); }
+RSIMD_FORCEINLINE auto Subi64(__m128i a, __m128i b) { return _mm_sub_epi64(a, b); }
+RSIMD_FORCEINLINE auto Muli64(__m128i a, __m128i b) {
+    __m128i low = _mm_mul_epu32(a, b);
+    __m128i cross = _mm_add_epi64(
+        _mm_mul_epu32(a, _mm_srli_epi64(b, 32)),
+        _mm_mul_epu32(_mm_srli_epi64(a, 32), b));
+    return _mm_add_epi64(low, _mm_slli_epi64(cross, 32));
+}
+RSIMD_FORCEINLINE auto Negi64(__m128i a) { return _mm_sub_epi64(_mm_setzero_si128(), a); }
+RSIMD_FORCEINLINE auto Absi64(__m128i a) {
+    __m128i sign = _mm_shuffle_epi32(_mm_srai_epi32(a, 31), _MM_SHUFFLE(3, 3, 1, 1));
+    return _mm_sub_epi64(_mm_xor_si128(a, sign), sign);
+}
+
+RSIMD_FORCEINLINE auto CmpEQi64(__m128i a, __m128i b) {
+    __m128i eq = _mm_cmpeq_epi32(a, b);
+    return _mm_and_si128(eq, _mm_shuffle_epi32(eq, _MM_SHUFFLE(2, 3, 0, 1)));
+}
+RSIMD_FORCEINLINE auto CmpGTi64(__m128i a, __m128i b) {
+#if defined(RSIMD_SSE42)
+    return _mm_cmpgt_epi64(a, b);
+#else
+    __m128i sign = _mm_set1_epi32(static_cast<int32_t>(0x80000000u));
+    __m128i ah = _mm_shuffle_epi32(a, _MM_SHUFFLE(3, 3, 1, 1));
+    __m128i bh = _mm_shuffle_epi32(b, _MM_SHUFFLE(3, 3, 1, 1));
+    __m128i al = _mm_shuffle_epi32(a, _MM_SHUFFLE(2, 2, 0, 0));
+    __m128i bl = _mm_shuffle_epi32(b, _MM_SHUFFLE(2, 2, 0, 0));
+    __m128i gt_hi = _mm_cmpgt_epi32(ah, bh);
+    __m128i eq_hi = _mm_cmpeq_epi32(ah, bh);
+    __m128i gt_lo = _mm_cmpgt_epi32(_mm_xor_si128(al, sign), _mm_xor_si128(bl, sign));
+    return _mm_or_si128(gt_hi, _mm_and_si128(eq_hi, gt_lo));
+#endif
+}
+RSIMD_FORCEINLINE auto CmpLTi64(__m128i a, __m128i b) { return CmpGTi64(b, a); }
+
+RSIMD_FORCEINLINE auto Andi64(__m128i a, __m128i b) { return _mm_and_si128(a, b); }
+RSIMD_FORCEINLINE auto Ori64(__m128i a, __m128i b) { return _mm_or_si128(a, b); }
+RSIMD_FORCEINLINE auto Xori64(__m128i a, __m128i b) { return _mm_xor_si128(a, b); }
+RSIMD_FORCEINLINE auto AndNoti64(__m128i a, __m128i b) { return _mm_andnot_si128(a, b); }
+
+RSIMD_FORCEINLINE auto Blendvi64(__m128i a, __m128i b, __m128i mask) {
+    return _mm_or_si128(_mm_and_si128(mask, b), _mm_andnot_si128(mask, a));
+}
+RSIMD_FORCEINLINE auto Selecti64(__m128i mask, __m128i a, __m128i b) { return Blendvi64(b, a, mask); }
+
+RSIMD_FORCEINLINE auto Mini64(__m128i a, __m128i b) {
+    __m128i mask = CmpGTi64(a, b);
+    return Blendvi64(a, b, mask);
+}
+RSIMD_FORCEINLINE auto Maxi64(__m128i a, __m128i b) {
+    __m128i mask = CmpGTi64(a, b);
+    return Blendvi64(b, a, mask);
+}
+
+RSIMD_FORCEINLINE int64_t HAddi64(__m128i vec) {
+    __m128i sum = _mm_add_epi64(vec, _mm_unpackhi_epi64(vec, vec));
+    int64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), sum);
+    return result;
+}
+RSIMD_FORCEINLINE int64_t HMini64(__m128i vec) {
+    __m128i result = Mini64(vec, _mm_unpackhi_epi64(vec, vec));
+    int64_t value;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&value), result);
+    return value;
+}
+RSIMD_FORCEINLINE int64_t HMaxi64(__m128i vec) {
+    __m128i result = Maxi64(vec, _mm_unpackhi_epi64(vec, vec));
+    int64_t value;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&value), result);
+    return value;
+}
+
+#endif
+
+// =========================================================================
+// uint64_t 实现
+// =========================================================================
+
+#if defined(RSIMD_AVX2)
+
+RSIMD_FORCEINLINE auto Loadu64(const uint64_t* ptr) {
+    return _mm256_load_si256(reinterpret_cast<const __m256i*>(ptr));
+}
+RSIMD_FORCEINLINE auto LoadUu64(const uint64_t* ptr) {
+    return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
+}
+RSIMD_FORCEINLINE void Storeu64(uint64_t* ptr, __m256i vec) {
+    _mm256_store_si256(reinterpret_cast<__m256i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE void StoreUu64(uint64_t* ptr, __m256i vec) {
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE auto Set1u64(uint64_t val) { return _mm256_set1_epi64x(static_cast<int64_t>(val)); }
+RSIMD_FORCEINLINE auto Zerou64() { return _mm256_setzero_si256(); }
+RSIMD_FORCEINLINE auto Setu64(uint64_t v0, uint64_t v1, uint64_t v2, uint64_t v3) {
+    return _mm256_set_epi64x(static_cast<int64_t>(v3), static_cast<int64_t>(v2),
+                             static_cast<int64_t>(v1), static_cast<int64_t>(v0));
+}
+
+RSIMD_FORCEINLINE auto Addu64(__m256i a, __m256i b) { return _mm256_add_epi64(a, b); }
+RSIMD_FORCEINLINE auto Subu64(__m256i a, __m256i b) { return _mm256_sub_epi64(a, b); }
+RSIMD_FORCEINLINE auto Mulu64(__m256i a, __m256i b) { return Muli64(a, b); }
+RSIMD_FORCEINLINE auto Negu64(__m256i a) { return _mm256_sub_epi64(_mm256_setzero_si256(), a); }
+RSIMD_FORCEINLINE auto Absu64(__m256i a) { return a; }
+
+RSIMD_FORCEINLINE auto CmpEQu64(__m256i a, __m256i b) { return _mm256_cmpeq_epi64(a, b); }
+RSIMD_FORCEINLINE auto CmpGTu64(__m256i a, __m256i b) {
+    __m256i sign = _mm256_set1_epi64x(static_cast<int64_t>(0x8000000000000000ULL));
+    return _mm256_cmpgt_epi64(_mm256_xor_si256(a, sign), _mm256_xor_si256(b, sign));
+}
+RSIMD_FORCEINLINE auto CmpLTu64(__m256i a, __m256i b) { return CmpGTu64(b, a); }
+
+RSIMD_FORCEINLINE auto Andu64(__m256i a, __m256i b) { return _mm256_and_si256(a, b); }
+RSIMD_FORCEINLINE auto Oru64(__m256i a, __m256i b) { return _mm256_or_si256(a, b); }
+RSIMD_FORCEINLINE auto Xoru64(__m256i a, __m256i b) { return _mm256_xor_si256(a, b); }
+RSIMD_FORCEINLINE auto AndNotu64(__m256i a, __m256i b) { return _mm256_andnot_si256(a, b); }
+
+RSIMD_FORCEINLINE auto Blendvu64(__m256i a, __m256i b, __m256i mask) { return _mm256_blendv_epi8(a, b, mask); }
+RSIMD_FORCEINLINE auto Selectu64(__m256i mask, __m256i a, __m256i b) { return Blendvu64(b, a, mask); }
+
+RSIMD_FORCEINLINE auto Minu64(__m256i a, __m256i b) {
+    __m256i mask = CmpGTu64(a, b);
+    return Blendvu64(a, b, mask);
+}
+RSIMD_FORCEINLINE auto Maxu64(__m256i a, __m256i b) {
+    __m256i mask = CmpGTu64(a, b);
+    return Blendvu64(b, a, mask);
+}
+
+RSIMD_FORCEINLINE auto Minu64x2(__m128i a, __m128i b) {
+    __m128i sign = _mm_set1_epi64x(static_cast<int64_t>(0x8000000000000000ull));
+    __m128i mask = _mm_cmpgt_epi64(_mm_xor_si128(a, sign), _mm_xor_si128(b, sign));
+    return _mm_or_si128(_mm_and_si128(mask, b), _mm_andnot_si128(mask, a));
+}
+RSIMD_FORCEINLINE auto Maxu64x2(__m128i a, __m128i b) {
+    __m128i sign = _mm_set1_epi64x(static_cast<int64_t>(0x8000000000000000ull));
+    __m128i mask = _mm_cmpgt_epi64(_mm_xor_si128(a, sign), _mm_xor_si128(b, sign));
+    return _mm_or_si128(_mm_and_si128(mask, a), _mm_andnot_si128(mask, b));
+}
+
+RSIMD_FORCEINLINE uint64_t HAddu64(__m256i vec) {
+    __m128i lo = _mm256_castsi256_si128(vec);
+    __m128i hi = _mm256_extractf128_si256(vec, 1);
+    lo = _mm_add_epi64(lo, hi);
+    lo = _mm_add_epi64(lo, _mm_unpackhi_epi64(lo, lo));
+    uint64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), lo);
+    return result;
+}
+RSIMD_FORCEINLINE uint64_t HMinu64(__m256i vec) {
+    __m128i lo = _mm256_castsi256_si128(vec);
+    __m128i hi = _mm256_extractf128_si256(vec, 1);
+    lo = Minu64x2(lo, hi);
+    lo = Minu64x2(lo, _mm_unpackhi_epi64(lo, lo));
+    uint64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), lo);
+    return result;
+}
+RSIMD_FORCEINLINE uint64_t HMaxu64(__m256i vec) {
+    __m128i lo = _mm256_castsi256_si128(vec);
+    __m128i hi = _mm256_extractf128_si256(vec, 1);
+    lo = Maxu64x2(lo, hi);
+    lo = Maxu64x2(lo, _mm_unpackhi_epi64(lo, lo));
+    uint64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), lo);
+    return result;
+}
+
+#elif defined(RSIMD_SSE2)
+
+RSIMD_FORCEINLINE auto Loadu64(const uint64_t* ptr) {
+    return _mm_load_si128(reinterpret_cast<const __m128i*>(ptr));
+}
+RSIMD_FORCEINLINE auto LoadUu64(const uint64_t* ptr) {
+    return _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+}
+RSIMD_FORCEINLINE void Storeu64(uint64_t* ptr, __m128i vec) {
+    _mm_store_si128(reinterpret_cast<__m128i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE void StoreUu64(uint64_t* ptr, __m128i vec) {
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(ptr), vec);
+}
+RSIMD_FORCEINLINE auto Set1u64(uint64_t val) { return _mm_set1_epi64x(static_cast<int64_t>(val)); }
+RSIMD_FORCEINLINE auto Zerou64() { return _mm_setzero_si128(); }
+RSIMD_FORCEINLINE auto Setu64(uint64_t v0, uint64_t v1) {
+    return _mm_set_epi64x(static_cast<int64_t>(v1), static_cast<int64_t>(v0));
+}
+
+RSIMD_FORCEINLINE auto Addu64(__m128i a, __m128i b) { return _mm_add_epi64(a, b); }
+RSIMD_FORCEINLINE auto Subu64(__m128i a, __m128i b) { return _mm_sub_epi64(a, b); }
+RSIMD_FORCEINLINE auto Mulu64(__m128i a, __m128i b) { return Muli64(a, b); }
+RSIMD_FORCEINLINE auto Negu64(__m128i a) { return _mm_sub_epi64(_mm_setzero_si128(), a); }
+RSIMD_FORCEINLINE auto Absu64(__m128i a) { return a; }
+
+RSIMD_FORCEINLINE auto CmpEQu64(__m128i a, __m128i b) { return CmpEQi64(a, b); }
+RSIMD_FORCEINLINE auto CmpGTu64(__m128i a, __m128i b) {
+#if defined(RSIMD_SSE42)
+    __m128i sign = _mm_set1_epi64x(static_cast<int64_t>(0x8000000000000000ULL));
+    return _mm_cmpgt_epi64(_mm_xor_si128(a, sign), _mm_xor_si128(b, sign));
+#else
+    __m128i sign = _mm_set1_epi32(static_cast<int32_t>(0x80000000u));
+    __m128i ah = _mm_shuffle_epi32(a, _MM_SHUFFLE(3, 3, 1, 1));
+    __m128i bh = _mm_shuffle_epi32(b, _MM_SHUFFLE(3, 3, 1, 1));
+    __m128i al = _mm_shuffle_epi32(a, _MM_SHUFFLE(2, 2, 0, 0));
+    __m128i bl = _mm_shuffle_epi32(b, _MM_SHUFFLE(2, 2, 0, 0));
+    __m128i gt_hi = _mm_cmpgt_epi32(_mm_xor_si128(ah, sign), _mm_xor_si128(bh, sign));
+    __m128i eq_hi = _mm_cmpeq_epi32(ah, bh);
+    __m128i gt_lo = _mm_cmpgt_epi32(_mm_xor_si128(al, sign), _mm_xor_si128(bl, sign));
+    return _mm_or_si128(gt_hi, _mm_and_si128(eq_hi, gt_lo));
+#endif
+}
+RSIMD_FORCEINLINE auto CmpLTu64(__m128i a, __m128i b) { return CmpGTu64(b, a); }
+
+RSIMD_FORCEINLINE auto Andu64(__m128i a, __m128i b) { return _mm_and_si128(a, b); }
+RSIMD_FORCEINLINE auto Oru64(__m128i a, __m128i b) { return _mm_or_si128(a, b); }
+RSIMD_FORCEINLINE auto Xoru64(__m128i a, __m128i b) { return _mm_xor_si128(a, b); }
+RSIMD_FORCEINLINE auto AndNotu64(__m128i a, __m128i b) { return _mm_andnot_si128(a, b); }
+
+RSIMD_FORCEINLINE auto Blendvu64(__m128i a, __m128i b, __m128i mask) {
+    return _mm_or_si128(_mm_and_si128(mask, b), _mm_andnot_si128(mask, a));
+}
+RSIMD_FORCEINLINE auto Selectu64(__m128i mask, __m128i a, __m128i b) { return Blendvu64(b, a, mask); }
+
+RSIMD_FORCEINLINE auto Minu64(__m128i a, __m128i b) {
+    __m128i mask = CmpGTu64(a, b);
+    return Blendvu64(a, b, mask);
+}
+RSIMD_FORCEINLINE auto Maxu64(__m128i a, __m128i b) {
+    __m128i mask = CmpGTu64(a, b);
+    return Blendvu64(b, a, mask);
+}
+
+RSIMD_FORCEINLINE uint64_t HAddu64(__m128i vec) {
+    __m128i sum = _mm_add_epi64(vec, _mm_unpackhi_epi64(vec, vec));
+    uint64_t result;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&result), sum);
+    return result;
+}
+RSIMD_FORCEINLINE uint64_t HMinu64(__m128i vec) {
+    __m128i result = Minu64(vec, _mm_unpackhi_epi64(vec, vec));
+    uint64_t value;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&value), result);
+    return value;
+}
+RSIMD_FORCEINLINE uint64_t HMaxu64(__m128i vec) {
+    __m128i result = Maxu64(vec, _mm_unpackhi_epi64(vec, vec));
+    uint64_t value;
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(&value), result);
+    return value;
+}
+
+#endif
+
+// =========================================================================
 // 泛型分发层 (模板函数，根据类型自动选择 SIMD 实现)
 // =========================================================================
 
@@ -748,41 +1304,68 @@ template <typename T> RSIMD_FORCEINLINE auto Load(const T* ptr) {
     if constexpr (std::is_same_v<T, float>) return Loadf(ptr);
     else if constexpr (std::is_same_v<T, double>) return Loadd(ptr);
     else if constexpr (std::is_same_v<T, int32_t>) return Loadi(ptr);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Loadu32(ptr);
+    else if constexpr (std::is_same_v<T, int64_t>) return Loadi64(ptr);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Loadu64(ptr);
 }
 template <typename T> RSIMD_FORCEINLINE auto LoadU(const T* ptr) {
     if constexpr (std::is_same_v<T, float>) return LoadUf(ptr);
     else if constexpr (std::is_same_v<T, double>) return LoadUd(ptr);
     else if constexpr (std::is_same_v<T, int32_t>) return LoadUi(ptr);
+    else if constexpr (std::is_same_v<T, uint32_t>) return LoadUu32(ptr);
+    else if constexpr (std::is_same_v<T, int64_t>) return LoadUi64(ptr);
+    else if constexpr (std::is_same_v<T, uint64_t>) return LoadUu64(ptr);
 }
 template <typename T> RSIMD_FORCEINLINE void Store(T* ptr, auto vec) {
     if constexpr (std::is_same_v<T, float>) Storef(ptr, vec);
     else if constexpr (std::is_same_v<T, double>) Stored(ptr, vec);
     else if constexpr (std::is_same_v<T, int32_t>) Storei(ptr, vec);
+    else if constexpr (std::is_same_v<T, uint32_t>) Storeu32(ptr, vec);
+    else if constexpr (std::is_same_v<T, int64_t>) Storei64(ptr, vec);
+    else if constexpr (std::is_same_v<T, uint64_t>) Storeu64(ptr, vec);
 }
 template <typename T> RSIMD_FORCEINLINE void StoreU(T* ptr, auto vec) {
     if constexpr (std::is_same_v<T, float>) StoreUf(ptr, vec);
     else if constexpr (std::is_same_v<T, double>) StoreUd(ptr, vec);
     else if constexpr (std::is_same_v<T, int32_t>) StoreUi(ptr, vec);
+    else if constexpr (std::is_same_v<T, uint32_t>) StoreUu32(ptr, vec);
+    else if constexpr (std::is_same_v<T, int64_t>) StoreUi64(ptr, vec);
+    else if constexpr (std::is_same_v<T, uint64_t>) StoreUu64(ptr, vec);
 }
 template <typename T> RSIMD_FORCEINLINE auto Set1(T val) {
     if constexpr (std::is_same_v<T, float>) return Set1f(val);
     else if constexpr (std::is_same_v<T, double>) return Set1d(val);
     else if constexpr (std::is_same_v<T, int32_t>) return Set1i(static_cast<int32_t>(val));
+    else if constexpr (std::is_same_v<T, uint32_t>) return Set1u32(val);
+    else if constexpr (std::is_same_v<T, int64_t>) return Set1i64(val);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Set1u64(val);
 }
 template <typename T> RSIMD_FORCEINLINE auto Zero() {
     if constexpr (std::is_same_v<T, float>) return Zerof();
     else if constexpr (std::is_same_v<T, double>) return Zerod();
     else if constexpr (std::is_same_v<T, int32_t>) return Zeroi();
+    else if constexpr (std::is_same_v<T, uint32_t>) return Zerou32();
+    else if constexpr (std::is_same_v<T, int64_t>) return Zeroi64();
+    else if constexpr (std::is_same_v<T, uint64_t>) return Zerou64();
 }
 template <typename T> RSIMD_FORCEINLINE auto Set(T v0, T v1, T v2, T v3) {
-    if constexpr (std::is_same_v<T, float>) return Setf(v0, v1, v2, v3);
-    else if constexpr (std::is_same_v<T, double>) return Setd(v0, v1);
-    else if constexpr (std::is_same_v<T, int32_t>) return Seti(v0, v1, v2, v3);
+    static_assert(SIMDWidth<T> == 4, "Set(v0,v1,v2,v3) requires SIMDWidth<T> == 4");
+    if constexpr (SIMDWidth<T> == 4) {
+        if constexpr (std::is_same_v<T, float>) return Setf(v0, v1, v2, v3);
+        else if constexpr (std::is_same_v<T, double>) return Setd(v0, v1, v2, v3);
+        else if constexpr (std::is_same_v<T, int32_t>) return Seti(v0, v1, v2, v3);
+        else if constexpr (std::is_same_v<T, uint32_t>) return Setu32(v0, v1, v2, v3);
+        else if constexpr (std::is_same_v<T, int64_t>) return Seti64(v0, v1, v2, v3);
+        else if constexpr (std::is_same_v<T, uint64_t>) return Setu64(v0, v1, v2, v3);
+    }
 }
 template <typename T> RSIMD_FORCEINLINE auto Set(T v0, T v1, T v2, T v3, T v4, T v5, T v6, T v7) {
-    if constexpr (std::is_same_v<T, float>) return Setf(v0, v1, v2, v3, v4, v5, v6, v7);
-    else if constexpr (std::is_same_v<T, double>) return Setd(v0, v1, v2, v3);
-    else if constexpr (std::is_same_v<T, int32_t>) return Seti(v0, v1, v2, v3, v4, v5, v6, v7);
+    static_assert(SIMDWidth<T> == 8, "Set(v0,...,v7) requires SIMDWidth<T> == 8");
+    if constexpr (SIMDWidth<T> == 8) {
+        if constexpr (std::is_same_v<T, float>) return Setf(v0, v1, v2, v3, v4, v5, v6, v7);
+        else if constexpr (std::is_same_v<T, int32_t>) return Seti(v0, v1, v2, v3, v4, v5, v6, v7);
+        else if constexpr (std::is_same_v<T, uint32_t>) return Setu32(v0, v1, v2, v3, v4, v5, v6, v7);
+    }
 }
 
 // --- 算术运算 ---
@@ -790,31 +1373,46 @@ template <typename T> RSIMD_FORCEINLINE auto Add(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Addf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Addd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Addi(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Addu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Addi64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Addu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto Sub(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Subf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Subd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Subi(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Subu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Subi64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Subu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto Mul(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Mulf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Muld(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Muli(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Mulu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Muli64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Mulu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto Div(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Divf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Divd(a, b);
-    else static_assert(!std::is_same_v<T, int32_t>, "SIMD integer division is not supported; use scalar division instead");
+    else static_assert(!std::is_integral_v<T>, "SIMD integer division is not supported; use scalar division instead");
 }
 template <typename T> RSIMD_FORCEINLINE auto Neg(auto a) {
     if constexpr (std::is_same_v<T, float>) return Negf(a);
     else if constexpr (std::is_same_v<T, double>) return Negd(a);
     else if constexpr (std::is_same_v<T, int32_t>) return Negi(a);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Negu32(a);
+    else if constexpr (std::is_same_v<T, int64_t>) return Negi64(a);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Negu64(a);
 }
 template <typename T> RSIMD_FORCEINLINE auto Abs(auto a) {
     if constexpr (std::is_same_v<T, float>) return Absf(a);
     else if constexpr (std::is_same_v<T, double>) return Absd(a);
     else if constexpr (std::is_same_v<T, int32_t>) return Absi(a);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Absu32(a);
+    else if constexpr (std::is_same_v<T, int64_t>) return Absi64(a);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Absu64(a);
 }
 
 // --- FMA ---
@@ -822,21 +1420,33 @@ template <typename T> RSIMD_FORCEINLINE auto FMAdd(auto a, auto b, auto c) {
     if constexpr (std::is_same_v<T, float>) return FMAddf(a, b, c);
     else if constexpr (std::is_same_v<T, double>) return FMAddd(a, b, c);
     else if constexpr (std::is_same_v<T, int32_t>) return Addi(Muli(a, b), c);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Addu32(Mulu32(a, b), c);
+    else if constexpr (std::is_same_v<T, int64_t>) return Addi64(Muli64(a, b), c);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Addu64(Mulu64(a, b), c);
 }
 template <typename T> RSIMD_FORCEINLINE auto FMSub(auto a, auto b, auto c) {
     if constexpr (std::is_same_v<T, float>) return FMSubf(a, b, c);
     else if constexpr (std::is_same_v<T, double>) return FMSubd(a, b, c);
     else if constexpr (std::is_same_v<T, int32_t>) return Subi(Muli(a, b), c);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Subu32(Mulu32(a, b), c);
+    else if constexpr (std::is_same_v<T, int64_t>) return Subi64(Muli64(a, b), c);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Subu64(Mulu64(a, b), c);
 }
 template <typename T> RSIMD_FORCEINLINE auto FNMAdd(auto a, auto b, auto c) {
     if constexpr (std::is_same_v<T, float>) return FNMAddf(a, b, c);
     else if constexpr (std::is_same_v<T, double>) return FNMAddd(a, b, c);
     else if constexpr (std::is_same_v<T, int32_t>) return Subi(c, Muli(a, b));
+    else if constexpr (std::is_same_v<T, uint32_t>) return Subu32(c, Mulu32(a, b));
+    else if constexpr (std::is_same_v<T, int64_t>) return Subi64(c, Muli64(a, b));
+    else if constexpr (std::is_same_v<T, uint64_t>) return Subu64(c, Mulu64(a, b));
 }
 template <typename T> RSIMD_FORCEINLINE auto FNMSub(auto a, auto b, auto c) {
     if constexpr (std::is_same_v<T, float>) return FNMSubf(a, b, c);
     else if constexpr (std::is_same_v<T, double>) return FNMSubd(a, b, c);
     else if constexpr (std::is_same_v<T, int32_t>) return Negi(Addi(Muli(a, b), c));
+    else if constexpr (std::is_same_v<T, uint32_t>) return Negu32(Addu32(Mulu32(a, b), c));
+    else if constexpr (std::is_same_v<T, int64_t>) return Negi64(Addi64(Muli64(a, b), c));
+    else if constexpr (std::is_same_v<T, uint64_t>) return Negu64(Addu64(Mulu64(a, b), c));
 }
 
 // --- 比较运算 ---
@@ -844,31 +1454,49 @@ template <typename T> RSIMD_FORCEINLINE auto CmpEQ(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return CmpEQf(a, b);
     else if constexpr (std::is_same_v<T, double>) return CmpEQd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return CmpEQi(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return CmpEQu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return CmpEQi64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return CmpEQu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto CmpNE(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return CmpNEf(a, b);
     else if constexpr (std::is_same_v<T, double>) return CmpNEd(a, b);
-    else if constexpr (std::is_same_v<T, int32_t>) return Xori(CmpEQi(a, b), Set1i(0xFFFFFFFF));
+    else if constexpr (std::is_same_v<T, int32_t>) return Xori(CmpEQi(a, b), Set1i(-1));
+    else if constexpr (std::is_same_v<T, uint32_t>) return Xoru32(CmpEQu32(a, b), Set1u32(0xFFFFFFFFu));
+    else if constexpr (std::is_same_v<T, int64_t>) return Xori64(CmpEQi64(a, b), Set1i64(-1));
+    else if constexpr (std::is_same_v<T, uint64_t>) return Xoru64(CmpEQu64(a, b), Set1u64(~0ULL));
 }
 template <typename T> RSIMD_FORCEINLINE auto CmpLT(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return CmpLTf(a, b);
     else if constexpr (std::is_same_v<T, double>) return CmpLTd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return CmpLTi(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return CmpLTu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return CmpLTi64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return CmpLTu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto CmpLE(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return CmpLEf(a, b);
     else if constexpr (std::is_same_v<T, double>) return CmpLEd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Ori(CmpLTi(a, b), CmpEQi(a, b));
+    else if constexpr (std::is_same_v<T, uint32_t>) return Oru32(CmpLTu32(a, b), CmpEQu32(a, b));
+    else if constexpr (std::is_same_v<T, int64_t>) return Ori64(CmpLTi64(a, b), CmpEQi64(a, b));
+    else if constexpr (std::is_same_v<T, uint64_t>) return Oru64(CmpLTu64(a, b), CmpEQu64(a, b));
 }
 template <typename T> RSIMD_FORCEINLINE auto CmpGT(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return CmpGTf(a, b);
     else if constexpr (std::is_same_v<T, double>) return CmpGTd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return CmpGTi(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return CmpGTu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return CmpGTi64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return CmpGTu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto CmpGE(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return CmpGEf(a, b);
     else if constexpr (std::is_same_v<T, double>) return CmpGEd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Ori(CmpGTi(a, b), CmpEQi(a, b));
+    else if constexpr (std::is_same_v<T, uint32_t>) return Oru32(CmpGTu32(a, b), CmpEQu32(a, b));
+    else if constexpr (std::is_same_v<T, int64_t>) return Ori64(CmpGTi64(a, b), CmpEQi64(a, b));
+    else if constexpr (std::is_same_v<T, uint64_t>) return Oru64(CmpGTu64(a, b), CmpEQu64(a, b));
 }
 
 // --- 逻辑运算 ---
@@ -876,21 +1504,33 @@ template <typename T> RSIMD_FORCEINLINE auto And(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Andf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Andd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Andi(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Andu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Andi64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Andu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto Or(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Orf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Ord(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Ori(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Oru32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Ori64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Oru64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto Xor(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Xorf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Xord(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Xori(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Xoru32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Xori64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Xoru64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto AndNot(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return AndNotf(a, b);
     else if constexpr (std::is_same_v<T, double>) return AndNotd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return AndNoti(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return AndNotu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return AndNoti64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return AndNotu64(a, b);
 }
 
 // --- 混合/选择 ---
@@ -898,11 +1538,17 @@ template <typename T> RSIMD_FORCEINLINE auto Blend(auto a, auto b, auto mask) {
     if constexpr (std::is_same_v<T, float>) return Blendf(a, b, mask);
     else if constexpr (std::is_same_v<T, double>) return Blendd(a, b, mask);
     else if constexpr (std::is_same_v<T, int32_t>) return Blendvi(a, b, mask);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Blendvu32(a, b, mask);
+    else if constexpr (std::is_same_v<T, int64_t>) return Blendvi64(a, b, mask);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Blendvu64(a, b, mask);
 }
 template <typename T> RSIMD_FORCEINLINE auto Select(auto mask, auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Selectf(mask, a, b);
     else if constexpr (std::is_same_v<T, double>) return Selectd(mask, a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Selecti(mask, a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Selectu32(mask, a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Selecti64(mask, a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Selectu64(mask, a, b);
 }
 
 // --- 数学函数 ---
@@ -920,11 +1566,17 @@ template <typename T> RSIMD_FORCEINLINE auto Min(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Minf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Mind(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Mini(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Minu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Mini64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Minu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto Max(auto a, auto b) {
     if constexpr (std::is_same_v<T, float>) return Maxf(a, b);
     else if constexpr (std::is_same_v<T, double>) return Maxd(a, b);
     else if constexpr (std::is_same_v<T, int32_t>) return Maxi(a, b);
+    else if constexpr (std::is_same_v<T, uint32_t>) return Maxu32(a, b);
+    else if constexpr (std::is_same_v<T, int64_t>) return Maxi64(a, b);
+    else if constexpr (std::is_same_v<T, uint64_t>) return Maxu64(a, b);
 }
 template <typename T> RSIMD_FORCEINLINE auto Floor(auto a) {
     if constexpr (std::is_same_v<T, float>) return Floorf(a);
@@ -944,16 +1596,25 @@ template <typename T> RSIMD_FORCEINLINE T HAdd(auto vec) {
     if constexpr (std::is_same_v<T, float>) return HAddf(vec);
     else if constexpr (std::is_same_v<T, double>) return HAddd(vec);
     else if constexpr (std::is_same_v<T, int32_t>) return HAddi(vec);
+    else if constexpr (std::is_same_v<T, uint32_t>) return HAddu32(vec);
+    else if constexpr (std::is_same_v<T, int64_t>) return HAddi64(vec);
+    else if constexpr (std::is_same_v<T, uint64_t>) return HAddu64(vec);
 }
 template <typename T> RSIMD_FORCEINLINE T HMin(auto vec) {
     if constexpr (std::is_same_v<T, float>) return HMinf(vec);
     else if constexpr (std::is_same_v<T, double>) return HMind(vec);
     else if constexpr (std::is_same_v<T, int32_t>) return HMini(vec);
+    else if constexpr (std::is_same_v<T, uint32_t>) return HMinu32(vec);
+    else if constexpr (std::is_same_v<T, int64_t>) return HMini64(vec);
+    else if constexpr (std::is_same_v<T, uint64_t>) return HMinu64(vec);
 }
 template <typename T> RSIMD_FORCEINLINE T HMax(auto vec) {
     if constexpr (std::is_same_v<T, float>) return HMaxf(vec);
     else if constexpr (std::is_same_v<T, double>) return HMaxd(vec);
     else if constexpr (std::is_same_v<T, int32_t>) return HMaxi(vec);
+    else if constexpr (std::is_same_v<T, uint32_t>) return HMaxu32(vec);
+    else if constexpr (std::is_same_v<T, int64_t>) return HMaxi64(vec);
+    else if constexpr (std::is_same_v<T, uint64_t>) return HMaxu64(vec);
 }
 
 // --- 类型转换 ---

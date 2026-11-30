@@ -63,18 +63,7 @@ namespace RandomEngine::Core::Math
         };
 
         template <typename T, size_t Row, size_t Col>
-        inline constexpr bool MatUseSIMD = RandomEngine::Platform::SIMD::SupportsSIMD<T> && (RandomEngine::Platform::SIMD::SIMDWidth<T> > 1) && (Row * Col >= RandomEngine::Platform::SIMD::SIMDWidth<T>);
-
-        // 内部辅助：按索引收集元素构成 SIMD 向量（等价于临时 simd::gather）
-        template <typename T>
-        inline auto Gather(const T* base, const std::size_t* idx)
-        {
-            constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<T>;
-            alignas(RandomEngine::Platform::SIMD::SIMDAlignment) T tmp[W];
-            for (std::size_t k = 0; k < W; ++k)
-                tmp[k] = base[idx[k]];
-            return RandomEngine::Platform::SIMD::LoadU<T>(tmp);
-        }
+        inline constexpr bool MatUseSIMD = RandomEngine::Platform::SIMD::SupportsSIMD<T> && (RandomEngine::Platform::SIMD::SIMDWidth<T> > 1) && (Row * Col == RandomEngine::Platform::SIMD::SIMDWidth<T>);
     }
 
     // 矩阵视图类型声明
@@ -662,45 +651,16 @@ namespace RandomEngine::Core::Math
         {
             using ResultType = std::common_type_t<T, U>;
             Mat<ResultType, Row, OtherCol> result;
-            if constexpr (Detail::CanUseSIMD<T, U> &&
-                          (Col % RandomEngine::Platform::SIMD::SIMDWidth<ResultType> == 0) &&
-                          Detail::MatUseSIMD<ResultType, Row, OtherCol>)
+            for (size_t r = 0; r < Row; ++r)
             {
-                constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<ResultType>;
-                constexpr std::size_t Blocks = Col / W;
-                for (std::size_t r = 0; r < Row; ++r)
+                for (size_t c = 0; c < OtherCol; ++c)
                 {
-                    for (std::size_t c = 0; c < OtherCol; ++c)
+                    ResultType sum = 0;
+                    for (size_t k = 0; k < Col; ++k)
                     {
-                        auto sum = RandomEngine::Platform::SIMD::Zero<ResultType>();
-                        for (std::size_t b = 0; b < Blocks; ++b)
-                        {
-                            auto a = RandomEngine::Platform::SIMD::LoadU<ResultType>(&lhs.m_data[r * Col + b * W]);
-                            std::size_t idx[W];
-                            for (std::size_t k = 0; k < W; ++k)
-                            {
-                                idx[k] = (b * W + k) * OtherCol + c;
-                            }
-                            auto rb = Detail::Gather<ResultType>(&rhs.m_data[0], idx);
-                            sum = RandomEngine::Platform::SIMD::FMAdd<ResultType>(a, rb, sum);
-                        }
-                        result[r * OtherCol + c] = RandomEngine::Platform::SIMD::HAdd<ResultType>(sum);
+                        sum += static_cast<ResultType>(lhs[r * Col + k]) * static_cast<ResultType>(rhs[k * OtherCol + c]);
                     }
-                }
-            }
-            else
-            {
-                for (size_t r = 0; r < Row; ++r)
-                {
-                    for (size_t c = 0; c < OtherCol; ++c)
-                    {
-                        ResultType sum = 0;
-                        for (size_t k = 0; k < Col; ++k)
-                        {
-                            sum += static_cast<ResultType>(lhs[r * Col + k]) * static_cast<ResultType>(rhs[k * OtherCol + c]);
-                        }
-                        result[r * OtherCol + c] = sum;
-                    }
+                    result[r * OtherCol + c] = sum;
                 }
             }
             return result;
@@ -713,7 +673,7 @@ namespace RandomEngine::Core::Math
             Vec<ResultType, Row> result;
             if constexpr (Detail::CanUseSIMD<T, U> &&
                           (Col % RandomEngine::Platform::SIMD::SIMDWidth<ResultType> == 0) &&
-                          Detail::VecUseSIMD<ResultType, Row>)
+                          Detail::VecUseSIMDRed<ResultType, Row>)
             {
                 constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<ResultType>;
                 constexpr std::size_t Blocks = Col / W;
@@ -749,40 +709,14 @@ namespace RandomEngine::Core::Math
         {
             using ResultType = std::common_type_t<T, U>;
             Vec<ResultType, Col> result;
-            if constexpr (Detail::CanUseSIMD<T, U> &&
-                          (Row % RandomEngine::Platform::SIMD::SIMDWidth<ResultType> == 0) &&
-                          Detail::VecUseSIMD<ResultType, Col>)
+            for (size_t c = 0; c < Col; ++c)
             {
-                constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<ResultType>;
-                constexpr std::size_t Blocks = Row / W;
-                for (std::size_t c = 0; c < Col; ++c)
+                ResultType sum = 0;
+                for (size_t r = 0; r < Row; ++r)
                 {
-                    auto sum = RandomEngine::Platform::SIMD::Zero<ResultType>();
-                    for (std::size_t b = 0; b < Blocks; ++b)
-                    {
-                        auto a = RandomEngine::Platform::SIMD::LoadU<ResultType>(&lhs[b * W]);
-                        std::size_t idx[W];
-                        for (std::size_t k = 0; k < W; ++k)
-                        {
-                            idx[k] = (b * W + k) * Col + c;
-                        }
-                        auto rb = Detail::Gather<ResultType>(&rhs.m_data[0], idx);
-                        sum = RandomEngine::Platform::SIMD::FMAdd<ResultType>(a, rb, sum);
-                    }
-                    result[c] = RandomEngine::Platform::SIMD::HAdd<ResultType>(sum);
+                    sum += static_cast<ResultType>(lhs[r]) * static_cast<ResultType>(rhs[r * Col + c]);
                 }
-            }
-            else
-            {
-                for (size_t c = 0; c < Col; ++c)
-                {
-                    ResultType sum = 0;
-                    for (size_t r = 0; r < Row; ++r)
-                    {
-                        sum += static_cast<ResultType>(lhs[r]) * static_cast<ResultType>(rhs[r * Col + c]);
-                    }
-                    result[c] = sum;
-                }
+                result[c] = sum;
             }
             return result;
         }
@@ -930,50 +864,7 @@ namespace RandomEngine::Core::Math
         {
             static_assert(Row == Col, "operator*= is only supported for square matrices to maintain dimensions.");
 
-            using R = std::common_type_t<T, U>;
-            Mat<R, Row, Col> temp;
-            if constexpr (Detail::CanUseSIMD<T, U> &&
-                          (Col % RandomEngine::Platform::SIMD::SIMDWidth<R> == 0) &&
-                          Detail::MatUseSIMD<R, Row, Col>)
-            {
-                constexpr std::size_t W = RandomEngine::Platform::SIMD::SIMDWidth<R>;
-                constexpr std::size_t Blocks = Col / W;
-                for (std::size_t r = 0; r < Row; ++r)
-                {
-                    for (std::size_t c = 0; c < Col; ++c)
-                    {
-                        auto sum = RandomEngine::Platform::SIMD::Zero<R>();
-                        for (std::size_t b = 0; b < Blocks; ++b)
-                        {
-                            auto a = RandomEngine::Platform::SIMD::LoadU<R>(&m_data[r * Col + b * W]);
-                            std::size_t idx[W];
-                            for (std::size_t k = 0; k < W; ++k)
-                            {
-                                idx[k] = (b * W + k) * Col + c;
-                            }
-                            auto rb = Detail::Gather<R>(&rhs.m_data[0], idx);
-                            sum = RandomEngine::Platform::SIMD::FMAdd<R>(a, rb, sum);
-                        }
-                        temp[r * Col + c] = RandomEngine::Platform::SIMD::HAdd<R>(sum);
-                    }
-                }
-            }
-            else
-            {
-                for (size_t r = 0; r < Row; ++r)
-                {
-                    for (size_t c = 0; c < Col; ++c)
-                    {
-                        R sum = 0;
-                        for (size_t k = 0; k < Col; ++k)
-                        {
-                            sum += static_cast<R>((*this)[r, k]) * static_cast<R>(rhs[k, c]);
-                        }
-                        temp[r, c] = sum;
-                    }
-                }
-            }
-            *this = Mat<T, Row, Col>(temp);
+            *this = *this * rhs;
             return *this;
         }
 
