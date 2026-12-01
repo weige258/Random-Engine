@@ -5,8 +5,6 @@
 #include <cstddef>
 #include <type_traits>
 
-#include "Jobs/Sync/BaseJobFence.hpp"
-
 namespace RandomEngine::Core::Jobs::Sync
 {
     /**
@@ -76,14 +74,14 @@ namespace RandomEngine::Core::Jobs::Sync
                       "阶段枚举必须从 0 连续编号，并以 Count 作为最后一项");
 
     public:
-        using Fence = BaseJobFence;
+        using Fence = BaseQuorumFence;
         using Epoch = Fence::Epoch;
         using Count = Fence::Count;
         using Result = Fence::Result;
 
         static constexpr std::size_t kSize = static_cast<std::size_t>(Phase::Count);
 
-        using Epochs  = std::array<Epoch, kSize>;
+        using Epochs = std::array<Epoch, kSize>;
         using Quorums = std::array<Count, kSize>;
 
         BaseJobFenceChain() = default;

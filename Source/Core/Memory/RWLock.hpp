@@ -5,6 +5,11 @@ namespace RandomEngine::Core::Memory
 {
 
     template <typename T>
+    struct RWLockReadRef;
+    template <typename T>
+    struct RWLockWriteRef;
+
+    template <typename T>
     struct RWLock
     {
     private:
@@ -16,7 +21,7 @@ namespace RandomEngine::Core::Memory
 
         template <typename... Args,
                   typename = std::enable_if_t<
-                      !(sizeof...(Args) == 1 && std::is_same_v<std::decay_t<Args>..., RWLock>)>>
+                      !(sizeof...(Args) == 1 && std::is_same_v<std::decay_t<Args>, RWLock<T>>...)>>
             >
             explicit RWLock(Args &&...args) : value(std::forward<Args>(args)...) {}
 
@@ -35,9 +40,23 @@ namespace RandomEngine::Core::Memory
             return RWLockReadRef<T>(*this);
         }
 
+        template <typename F>
+        auto Read(F &&f) const
+        {
+            std::shared_lock lk(mutex);
+            return std::forward<F>(f)(value);
+        }
+
         RWLockWriteRef<T> Write()
         {
             return RWLockWriteRef<T>(*this);
+        }
+
+        template <typename F>
+        auto Write(F &&f)
+        {
+            std::unique_lock lk(mutex);
+            return std::forward<F>(f)(value);
         }
     };
 
@@ -77,6 +96,10 @@ namespace RandomEngine::Core::Memory
     template <typename T>
     struct RWLockWriteRef
     {
+    private:
+        RWLock<T> &owner;
+
+    public:
         explicit RWLockWriteRef(RWLock<T> &lock) : owner(lock)
         {
             owner.mutex.lock();
@@ -87,22 +110,22 @@ namespace RandomEngine::Core::Memory
             owner.mutex.unlock();
         }
 
-        T* operator->()
+        T *operator->()
         {
             return &owner.value;
         }
 
-        T& operator*()
+        T &operator*()
         {
             return owner.value;
         }
 
-        T* operator->() const
+        T *operator->() const
         {
             return &owner.value;
         }
 
-        T& operator*() const
+        T &operator*() const
         {
             return owner.value;
         }

@@ -57,7 +57,7 @@ namespace RandomEngine::Core::Jobs::Sync
      * 扩容，空闲时又触发缩容-反弹震荡。它依赖的前提正是「worker 各自
      * 追赶 m_step_target、互不等待」，加闸等于拆掉这个反馈。
      */
-    class BaseJobFence final
+    class BaseQuorumFence final
     {
     public:
         using Count = std::uint64_t;
@@ -84,11 +84,11 @@ namespace RandomEngine::Core::Jobs::Sync
         // 所以位数优先给轮次：38 位 @720 轮/秒 ≈ 12.1 年。
         using Word = std::uint64_t;
 
-        static constexpr Word kOutcomeBits   = 3;
+        static constexpr Word kOutcomeBits = 3;
         static constexpr Word kRemainingBits = 23;
-        static constexpr Word kOutcomeMask   = (Word{1} << kOutcomeBits) - 1;
+        static constexpr Word kOutcomeMask = (Word{1} << kOutcomeBits) - 1;
         static constexpr Word kRemainingMask = (Word{1} << kRemainingBits) - 1;
-        static constexpr Word kEpochShift    = kOutcomeBits + kRemainingBits;
+        static constexpr Word kEpochShift = kOutcomeBits + kRemainingBits;
 
         static constexpr Count kMaxCount = kRemainingMask;
         static constexpr Epoch kMaxEpoch = (Word{1} << (64 - kEpochShift)) - 1;
@@ -96,42 +96,49 @@ namespace RandomEngine::Core::Jobs::Sync
         // Pending 只在轮内存在；Disarmed（本轮作废）与 Broken（系统要停）必须分开
         enum class Outcome : std::uint8_t
         {
-            Pending  = 0,
-            Reached  = 1,
-            Broken   = 2,
+            Pending = 0,
+            Reached = 1,
+            Broken = 2,
             Disarmed = 3
         };
 
         static constexpr Word Pack(Epoch e, Count r, Outcome o) noexcept
         {
-            return (static_cast<Word>(e) << kEpochShift)
-                 | ((static_cast<Word>(r) & kRemainingMask) << kOutcomeBits)
-                 | static_cast<Word>(o);
+            return (static_cast<Word>(e) << kEpochShift) | ((static_cast<Word>(r) & kRemainingMask) << kOutcomeBits) | static_cast<Word>(o);
         }
         static constexpr Epoch EpochOf(Word w) noexcept { return w >> kEpochShift; }
         static constexpr Count RemainingOf(Word w) noexcept
-        { return (w >> kOutcomeBits) & kRemainingMask; }
+        {
+            return (w >> kOutcomeBits) & kRemainingMask;
+        }
         static constexpr Outcome OutcomeOf(Word w) noexcept
-        { return static_cast<Outcome>(w & kOutcomeMask); }
+        {
+            return static_cast<Outcome>(w & kOutcomeMask);
+        }
         // 只换结局位，剩余数与 Epoch 原样保留
         static constexpr Word WithOutcome(Word w, Outcome o) noexcept
-        { return (w & ~kOutcomeMask) | static_cast<Word>(o); }
+        {
+            return (w & ~kOutcomeMask) | static_cast<Word>(o);
+        }
 
         static constexpr Result MapOutcome(Outcome o) noexcept
         {
             switch (o)
             {
-            case Outcome::Reached:  return Result::Reached;
-            case Outcome::Broken:   return Result::Broken;
-            default:                return Result::Disarmed;
+            case Outcome::Reached:
+                return Result::Reached;
+            case Outcome::Broken:
+                return Result::Broken;
+            default:
+                return Result::Disarmed;
             }
         }
 
         // 初始态：Epoch 0、无剩余、Disarmed（未武装，等待不会挡人）
-        std::atomic<Word>  m_state{Pack(0, 0, Outcome::Disarmed)};
-        std::atomic<Count> m_waiters{0};   // 无等待者时 Arrive 连通知都省掉
+        std::atomic<Word> m_state{Pack(0, 0, Outcome::Disarmed)};
+        std::atomic<Count> m_waiters{0}; // 无等待者时 Arrive 连通知都省掉
 
-        mutable std::mutex              m_mutex;
+        mutable std::mutex m_mutex;
         mutable std::condition_variable m_cv;
 
         // 安全网：正常唤醒靠锁内 notify，这里只兜住「未来改动漏了通知」，
@@ -139,7 +146,9 @@ namespace RandomEngine::Core::Jobs::Sync
         static constexpr std::chrono::milliseconds kSafetySlice{1000};
 
         [[nodiscard]] Outcome OutcomeNow() const noexcept
-        { return OutcomeOf(m_state.load(std::memory_order_acquire)); }
+        {
+            return OutcomeOf(m_state.load(std::memory_order_acquire));
+        }
 
         // ===== 收口原语：纯 CAS，绝不碰 m_mutex =====
         // 拆成「改状态」与「发通知」两层，是为了让 Await 能在持有 m_mutex 时
@@ -152,7 +161,8 @@ namespace RandomEngine::Core::Jobs::Sync
             Word st = m_state.load(std::memory_order_acquire);
             for (;;)
             {
-                if (OutcomeOf(st) != Outcome::Pending) return false;
+                if (OutcomeOf(st) != Outcome::Pending)
+                    return false;
                 if (m_state.compare_exchange_weak(st, WithOutcome(st, o),
                                                   std::memory_order_acq_rel,
                                                   std::memory_order_acquire))
@@ -168,7 +178,7 @@ namespace RandomEngine::Core::Jobs::Sync
             for (;;)
             {
                 if (EpochOf(st) != epoch || OutcomeOf(st) != Outcome::Pending)
-                    return false;   // 被顶替，或本轮已有确定结局：都不覆盖
+                    return false; // 被顶替，或本轮已有确定结局：都不覆盖
                 if (m_state.compare_exchange_weak(st, WithOutcome(st, o),
                                                   std::memory_order_acq_rel,
                                                   std::memory_order_acquire))
@@ -189,13 +199,15 @@ namespace RandomEngine::Core::Jobs::Sync
         }
         bool CloseAndNotifyCurrent(Outcome o) noexcept
         {
-            if (!CloseCurrentRaw(o)) return false;
+            if (!CloseCurrentRaw(o))
+                return false;
             NotifyWaiters();
             return true;
         }
         bool CloseAndNotifyEpoch(Epoch epoch, Outcome o) noexcept
         {
-            if (!CloseEpochRaw(epoch, o)) return false;
+            if (!CloseEpochRaw(epoch, o))
+                return false;
             NotifyWaiters();
             return true;
         }
@@ -207,8 +219,10 @@ namespace RandomEngine::Core::Jobs::Sync
             // 快照本轮：之后只认这个轮次，被顶替就是 Broken。
             // 不认「当前轮」，否则等待第 10 轮时会被第 11 轮的结果骗过
             const Word st = m_state.load(std::memory_order_acquire);
-            if (EpochOf(st) != my_epoch) return Outcome::Broken;
-            if (OutcomeOf(st) != Outcome::Pending) return OutcomeOf(st);
+            if (EpochOf(st) != my_epoch)
+                return Outcome::Broken;
+            if (OutcomeOf(st) != Outcome::Pending)
+                return OutcomeOf(st);
 
             m_waiters.fetch_add(1, std::memory_order_relaxed);
             Outcome result = Outcome::Pending;
@@ -217,9 +231,17 @@ namespace RandomEngine::Core::Jobs::Sync
                 for (;;)
                 {
                     const Word w = m_state.load(std::memory_order_acquire);
-                    if (EpochOf(w) != my_epoch) { result = Outcome::Broken; break; }
+                    if (EpochOf(w) != my_epoch)
+                    {
+                        result = Outcome::Broken;
+                        break;
+                    }
                     const Outcome o = OutcomeOf(w);
-                    if (o != Outcome::Pending) { result = o; break; }
+                    if (o != Outcome::Pending)
+                    {
+                        result = o;
+                        break;
+                    }
                     // 不变式 B：到齐与写 Reached 是同一次 CAS，这里不可能看到
                     // 「剩余 0 但仍 Pending」。Debug 抓违约，Release 靠安全网兜底
                     assert(RemainingOf(w) != 0 && "不变式 B 被破坏：剩余 0 却仍 Pending");
@@ -231,11 +253,11 @@ namespace RandomEngine::Core::Jobs::Sync
         }
 
     public:
-        BaseJobFence() = default;
-        BaseJobFence(const BaseJobFence &) = delete;
-        BaseJobFence &operator=(const BaseJobFence &) = delete;
-        BaseJobFence(BaseJobFence &&) = delete;
-        BaseJobFence &operator=(BaseJobFence &&) = delete;
+        BaseQuorumFence() = default;
+        BaseQuorumFence(const BaseQuorumFence &) = delete;
+        BaseQuorumFence &operator=(const BaseQuorumFence &) = delete;
+        BaseQuorumFence(BaseQuorumFence &&) = delete;
+        BaseQuorumFence &operator=(BaseQuorumFence &&) = delete;
 
         // ================= 配置（冷路径，确定无一轮在飞） =================
 
@@ -278,17 +300,16 @@ namespace RandomEngine::Core::Jobs::Sync
         {
             // 配额超上限必须硬失败：静默裁剪会在「到齐」提前放行，
             // 剩下未完成的 job 与协调点并发读写同一份数据 —— 宁可崩不可错
-            if (quorum > kMaxCount) std::abort();
+            if (quorum > kMaxCount)
+                std::abort();
 
             Epoch epoch;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 const Word cur = m_state.load(std::memory_order_acquire);
-                assert(OutcomeOf(cur) != Outcome::Pending
-                       && "Arm 只允许在上一轮收口之后调用");
+                assert(OutcomeOf(cur) != Outcome::Pending && "Arm 只允许在上一轮收口之后调用");
                 const Epoch cur_epoch = EpochOf(cur);
-                assert(cur_epoch < kMaxEpoch
-                       && "Epoch 耗尽：不可逆，须停全部参与者 join 后 HardResetEpoch()");
+                assert(cur_epoch < kMaxEpoch && "Epoch 耗尽：不可逆，须停全部参与者 join 后 HardResetEpoch()");
 
                 epoch = cur_epoch + 1;
                 const Outcome init = (quorum > 0) ? Outcome::Pending : Outcome::Reached;
@@ -301,24 +322,34 @@ namespace RandomEngine::Core::Jobs::Sync
         // 等指定轮次收口（无限等待，只由 Break / Disarm 中断）。
         // Disarmed 与 Broken 两种结局调用方必须分别处理
         [[nodiscard]] Result Wait(Epoch epoch) noexcept
-        { return MapOutcome(Await(epoch)); }
+        {
+            return MapOutcome(Await(epoch));
+        }
 
         // 破墙【关停专用】：不比对 Epoch，允许越过 Arm。只在 Stop() 里调一次，
         // 此时不会再 Arm 新轮。Shutdown / Pause 必须先调它再停线程，否则 join 永挂
         void BreakForShutdown() noexcept
-        { (void)CloseAndNotifyCurrent(Outcome::Broken); }
+        {
+            (void)CloseAndNotifyCurrent(Outcome::Broken);
+        }
 
         // 破墙【扩缩容 / 参与者变更 / 超时降级用】：带轮次比对，绝不越过 Arm
         // 落到下一轮，兑现不变式 C。返回 false 表示本轮已收口或已被顶替
         bool Break(Epoch epoch) noexcept
-        { return CloseAndNotifyEpoch(epoch, Outcome::Broken); }
+        {
+            return CloseAndNotifyEpoch(epoch, Outcome::Broken);
+        }
 
         // 收墙【运行期切到不同步】：不写 Broken，仅给出「本轮作废」结局，
         // 用来释放已卡在 Wait 的协调点（如改由资源屏障接管）。带轮次版同上
         void DisarmCurrent() noexcept
-        { (void)CloseAndNotifyCurrent(Outcome::Disarmed); }
+        {
+            (void)CloseAndNotifyCurrent(Outcome::Disarmed);
+        }
         bool Disarm(Epoch epoch) noexcept
-        { return CloseAndNotifyEpoch(epoch, Outcome::Disarmed); }
+        {
+            return CloseAndNotifyEpoch(epoch, Outcome::Disarmed);
+        }
 
         // ================= 参与者（worker，任意线程，永不等待） =================
 
@@ -328,15 +359,19 @@ namespace RandomEngine::Core::Jobs::Sync
 
         void ArriveMany(Epoch epoch, Count n) noexcept
         {
-            if (n == 0) return;
+            if (n == 0)
+                return;
 
             Word st = m_state.load(std::memory_order_acquire);
             for (;;)
             {
-                if (EpochOf(st) != epoch) return;              // 迟到者：整字比对丢弃
-                if (OutcomeOf(st) != Outcome::Pending) return;  // 本轮已收口
+                if (EpochOf(st) != epoch)
+                    return; // 迟到者：整字比对丢弃
+                if (OutcomeOf(st) != Outcome::Pending)
+                    return; // 本轮已收口
                 const Count remaining = RemainingOf(st);
-                if (remaining == 0) return;                     // 防御：不变式 B 下不可达
+                if (remaining == 0)
+                    return; // 防御：不变式 B 下不可达
 
                 // 先夹取再相减，n 取满 64 位也不溢出
                 const Count next = (n >= remaining) ? 0 : remaining - n;
@@ -348,7 +383,7 @@ namespace RandomEngine::Core::Jobs::Sync
                                                   std::memory_order_acquire))
                 {
                     if (next_outcome == Outcome::Reached)
-                        NotifyWaiters();   // 最后一个到达者通知，一轮只一次
+                        NotifyWaiters(); // 最后一个到达者通知，一轮只一次
                     return;
                 }
             }
@@ -360,7 +395,8 @@ namespace RandomEngine::Core::Jobs::Sync
         [[nodiscard]] bool IsReached(Epoch epoch) const noexcept
         {
             const Word w = m_state.load(std::memory_order_acquire);
-            if (EpochOf(w) != epoch) return true;
+            if (EpochOf(w) != epoch)
+                return true;
             return OutcomeOf(w) != Outcome::Pending;
         }
 
@@ -370,13 +406,21 @@ namespace RandomEngine::Core::Jobs::Sync
             return OutcomeOf(w) != Outcome::Pending ? 0 : RemainingOf(w);
         }
         [[nodiscard]] Epoch CurrentEpoch() const noexcept
-        { return EpochOf(m_state.load(std::memory_order_acquire)); }
+        {
+            return EpochOf(m_state.load(std::memory_order_acquire));
+        }
 
         [[nodiscard]] bool Armed() const noexcept
-        { return OutcomeNow() == Outcome::Pending; }
+        {
+            return OutcomeNow() == Outcome::Pending;
+        }
         [[nodiscard]] bool Aborted() const noexcept
-        { return OutcomeNow() == Outcome::Broken; }
+        {
+            return OutcomeNow() == Outcome::Broken;
+        }
         [[nodiscard]] Count Waiters() const noexcept
-        { return m_waiters.load(std::memory_order_relaxed); }
+        {
+            return m_waiters.load(std::memory_order_relaxed);
+        }
     };
 }
