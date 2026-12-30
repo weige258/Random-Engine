@@ -11,6 +11,8 @@ namespace RandomEngine::Engine
         {
                 system = RandomEngine::Core::Memory::MasterPtr<RandomEngine::Systems::System>(new RandomEngine::Systems::System());
                 this->system->Init(*system.Get());
+
+                renderer = RandomEngine::Core::Memory::MasterPtr<RandomEngine::Render::Renderer>(new RandomEngine::Render::Renderer());
         }
 
         void Application::Run()

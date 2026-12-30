@@ -280,9 +280,9 @@ namespace RandomEngine::Core::Math
         static constexpr Mat<T, 4, 4> MakeTranslation(const Vec<U, 3> &translation)
         {
             Mat<T, 4, 4> result = Mat<T, 4, 4>::MakeIdentity();
-            result[3, 0] = static_cast<T>(translation[0]);
-            result[3, 1] = static_cast<T>(translation[1]);
-            result[3, 2] = static_cast<T>(translation[2]);
+            result[0, 3] = static_cast<T>(translation[0]);
+            result[1, 3] = static_cast<T>(translation[1]);
+            result[2, 3] = static_cast<T>(translation[2]);
             return result;
         }
 
@@ -291,10 +291,9 @@ namespace RandomEngine::Core::Math
             requires(Row == 4 && Col == 4)
         static constexpr Mat<T, 4, 4> MakeView(const Vec<U, 3> &camera_pos, const Vec<U, 3> &camera_direction, const Vec<U, 3> &camera_up)
         {
-            Vec<T, 3> direction = Vec<T, 3>(camera_direction);
-            Vec<T, 3> front = Normalize(direction);
-            Vec<T, 3> right = Normalize(direction ^ Vec<T, 3>(camera_up));
-            Vec<T, 3> up = Normalize(right ^ direction);
+            Vec<T, 3> front = Normalize(Vec<T, 3>(camera_direction));
+            Vec<T, 3> right = Normalize(front ^ Vec<T, 3>(camera_up));
+            Vec<T, 3> up = Normalize(right ^ front);
 
             Mat<T, 4, 4> rotation_matrix = Mat<T, 4, 4>::MakeIdentity();
             Mat<T, 4, 4> translation_matrix = Mat<T, 4, 4>::MakeIdentity();
@@ -305,15 +304,16 @@ namespace RandomEngine::Core::Math
             rotation_matrix[1, 0] = up[0];
             rotation_matrix[1, 1] = up[1];
             rotation_matrix[1, 2] = up[2];
-            rotation_matrix[2, 0] = front[0];
-            rotation_matrix[2, 1] = front[1];
-            rotation_matrix[2, 2] = front[2];
+            rotation_matrix[2, 0] = -front[0];
+            rotation_matrix[2, 1] = -front[1];
+            rotation_matrix[2, 2] = -front[2];
 
-            translation_matrix[3, 0] = -static_cast<T>(camera_pos[0]);
-            translation_matrix[3, 1] = -static_cast<T>(camera_pos[1]);
-            translation_matrix[3, 2] = -static_cast<T>(camera_pos[2]);
+            Vec<T, 3> eye = Vec<T, 3>(camera_pos);
+            translation_matrix[0, 3] = -(rotation_matrix[0, 0] * eye[0] + rotation_matrix[0, 1] * eye[1] + rotation_matrix[0, 2] * eye[2]);
+            translation_matrix[1, 3] = -(rotation_matrix[1, 0] * eye[0] + rotation_matrix[1, 1] * eye[1] + rotation_matrix[1, 2] * eye[2]);
+            translation_matrix[2, 3] = -(rotation_matrix[2, 0] * eye[0] + rotation_matrix[2, 1] * eye[1] + rotation_matrix[2, 2] * eye[2]);
 
-            return rotation_matrix * translation_matrix;
+            return translation_matrix * rotation_matrix;
         }
 
         // 2D 视图矩阵 (仅 4x4)

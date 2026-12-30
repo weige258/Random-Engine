@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -27,6 +28,38 @@ namespace RandomEngine::Core::Memory
     // 收集者身份戳：每次 CollectFrom 取一个全局唯一值，写进它独占的每个块的 in_S。
     // 用于区分「我的 S」和「别人的 S」，从而绝不读写别人正在使用的 GC 字段。
     inline std::atomic<std::uint64_t> t_stamp{0};
+
+    // 环回收 claim 的序列化锁。多个线程同时释放同环上不同节点时，会各自抢走不同块
+    // 的 claim 并打出不完整的候选集 S，导致永久漏收；这把递归自旋锁把整个
+    // "抢 claim → CollectFrom → 放 claim" 过程串行化，保证每次收集都看到完整环。
+    // 只有非叶子 Release 的收集路径会走这里；AddRef、leaf Release、Lock/Leave 不受阻。
+    class CollectSpinlock
+    {
+        std::atomic<std::thread::id> m_owner{std::thread::id()};
+        int m_count = 0;
+    public:
+        void lock() noexcept
+        {
+            const auto tid = std::this_thread::get_id();
+            if (m_owner.load(std::memory_order_relaxed) == tid) {
+                ++m_count;
+                return;
+            }
+            std::thread::id expected;
+            while (!m_owner.compare_exchange_weak(expected, tid,
+                    std::memory_order_acquire, std::memory_order_relaxed)) {
+                expected = std::thread::id();
+                std::this_thread::yield();
+            }
+            m_count = 1;
+        }
+        void unlock() noexcept
+        {
+            if (--m_count == 0)
+                m_owner.store(std::thread::id(), std::memory_order_release);
+        }
+    };
+    inline CollectSpinlock g_collect_mutex;
 
     // 编译期判定：有 ADL 可见的 TraceEdges 重载 ⇒ 有出边，需要参与环回收。
     // 没有 ⇒ 叶子类型，trace 直接为 nullptr，热路径不需要任何运行时探测。
@@ -77,6 +110,35 @@ namespace RandomEngine::Core::Memory
 
         void Release() noexcept
         {
+            // 叶子快速路径：trace == nullptr 在编译期就确定，没有任何出边 ⇒ 不可能成环。
+            // 但要先做完 fetch_sub，strong 归零时仍需 Close/TrySettle 释放控制块。
+            if (!trace) {
+                const std::uint64_t old = state.fetch_sub(StrongUnit, std::memory_order_acq_rel);
+                const std::uint32_t before = std::uint32_t((old & StrongMask) >> 32);
+                if (before <= 1)                       // 归零（或防御下溢）
+                {
+                    if (before == 0) {
+                        // 下溢：fetch_sub 把 Strong 字段翻成 0xFFFFFFFF，bit63 也被伪置起。
+                        // 用 old 的 ClosingBit 区分「真的已被 Close（析构重入反向引用）」
+                        // 和「下溢翻上来的伪 Closed」。前者只修 StrongMask，后者连
+                        // ClosingBit 一起清掉再补收尾，否则控制块会泄漏。
+                        const bool was_closed = (old & ClosingBit) != 0;
+                        state.fetch_and(was_closed ? ~StrongMask : ~(StrongMask | ClosingBit),
+                                        std::memory_order_acq_rel);
+                        if (!was_closed) { Close(); TrySettle(); }
+                    } else {
+                        Close();
+                        TrySettle();
+                    }
+                }
+                return;
+            }
+
+            // 有出边：整个 Release（含 fetch_sub）必须在一个序列化域内。否则 barrier 后
+            // 多个线程同时减完引用，先持锁者可能把整环 delete this，后进锁者对已释放控制块
+            // 执行 TryClaim() CAS，造成 UAF。
+            g_collect_mutex.lock();
+
             const std::uint64_t old = state.fetch_sub(StrongUnit, std::memory_order_acq_rel);
             const std::uint32_t before = std::uint32_t((old & StrongMask) >> 32);
             if (before <= 1)                       // 归零（或防御下溢）
@@ -85,21 +147,29 @@ namespace RandomEngine::Core::Memory
                 // 若不抹掉，FreeClaimed() 的 StrongCount() != 0 判定永远不过 ⇒ 控制块泄漏。
                 // 用 fetch_and 而非 store：保留 Closing/Reader 位，且是原子 RMW，
                 // 不会覆盖并发 TryEnter/Leave 对低 32 位的修改。
-                if (before == 0)
-                    state.fetch_and(~StrongMask, std::memory_order_acq_rel);
-                Close();
-                TrySettle();
+                if (before == 0) {
+                    // 下溢：fetch_sub 把 Strong 字段翻成 0xFFFFFFFF，bit63 也被伪置起。
+                    // 用 old 的 ClosingBit 区分「真的已被 Close（析构重入反向引用）」
+                    // 和「下溢翻上来的伪 Closed」。前者只修 StrongMask，后者连
+                    // ClosingBit 一起清掉再补收尾，否则控制块会泄漏。
+                    const bool was_closed = (old & ClosingBit) != 0;
+                    state.fetch_and(was_closed ? ~StrongMask : ~(StrongMask | ClosingBit),
+                                    std::memory_order_acq_rel);
+                    if (!was_closed) { Close(); TrySettle(); }
+                } else {
+                    Close();
+                    TrySettle();
+                }
+                g_collect_mutex.unlock();
                 return;
             }
 
-            // 叶子快速路径：trace == nullptr 在编译期就确定，没有任何出边 ⇒ 不可能成环。
-            // 只做一次原子减 + 一次空指针比较，不碰 target、不碰任何 GC 字段。
-            if (!trace) return;
-
-            // 有出边：必须先抢独占位。抢不到说明别的线程正在处理这张子图，
-            // 立刻返回把工作交给它 —— 不等待、不自旋，因此不会死锁，也不会双释放。
-            if (!TryClaim()) return;
-            CollectFrom();                     // 持 claim 进入，返回前必然 Unclaim
+            if (TryClaim()) {
+                CollectFrom();                 // 持 claim 进入，返回前必然 Unclaim
+                g_collect_mutex.unlock();
+                return;
+            }
+            g_collect_mutex.unlock();
         }
 
         // O(1) 关闭入口，立即返回，不等任何人

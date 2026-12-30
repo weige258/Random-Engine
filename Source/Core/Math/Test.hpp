@@ -569,7 +569,7 @@ inline void TestMatConstruction()
 
     // MakeTranslation (4x4)
     M4 T = M4::MakeTranslation(Vec3f{1, 2, 3});
-    MATH_TEST_CHECK(T[3, 0] == 1 && T[3, 1] == 2 && T[3, 2] == 3 && T[0, 0] == 1);
+    MATH_TEST_CHECK(T[0, 3] == 1 && T[1, 3] == 2 && T[2, 3] == 3 && T[0, 0] == 1);
 
     // MakeRotation (2x2)：旋转 90°
     M2 R = M2::MakeRotation(1.57079632679f);
@@ -589,6 +589,21 @@ inline void TestMatConstruction()
     MATH_TEST_CHECK(V.Size() == 16);
     M4 L = M4::MakeLookAt(Vec3f{0, 0, 5}, Vec3f{0, 0, 0}, Vec3f{0, 1, 0});
     MATH_TEST_CHECK(MatNear(L, V, 1e-3f));
+
+    Vec4f cam_origin = V * Vec4f{0, 0, 0, 1};
+    MATH_TEST_CHECK(Near(cam_origin[0], 0.0f, 1e-4f) && Near(cam_origin[1], 0.0f, 1e-4f));
+    MATH_TEST_CHECK(Near(cam_origin[2], -5.0f, 1e-4f) && Near(cam_origin[3], 1.0f, 1e-4f));
+    Vec4f cam_z1 = V * Vec4f{0, 0, 1, 1};
+    MATH_TEST_CHECK(Near(cam_z1[2], -4.0f, 1e-4f));
+
+    M4 VR = M4::MakeLookAt(Vec3f{0, 0, 0}, Vec3f{1, 0, 0}, Vec3f{0, 1, 0});
+    Vec4f cam_x5 = VR * Vec4f{5, 0, 0, 1};
+    MATH_TEST_CHECK(Near(cam_x5[0], 0.0f, 1e-4f) && Near(cam_x5[2], -5.0f, 1e-4f));
+
+    M4 VP = M4::MakeProjection(1.57079632679f, 1.0f, 0.1f, 100.0f);
+    Vec4f clip = VP * cam_z1;
+    MATH_TEST_CHECK(Near(clip[3], 4.0f, 1e-3f));
+    MATH_TEST_CHECK(Near(clip[2] / clip[3], 0.9510f, 1e-2f));
 
     // MakeView (2D)
     M4 V2 = M4::MakeView(Vec2f{0, 0}, 0.0f, 1.0f);
